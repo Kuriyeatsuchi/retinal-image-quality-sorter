@@ -9,6 +9,8 @@ A two-step screening pipeline for retinal (fundus) photos:
 
 The project started during a data-science training program at **SDAIA** (Saudi Data & AI Authority) in 2024, working with retinal screening images from Saudi clinics.
 
+**[Try the live demo](https://retinal-image-quality-sorter.streamlit.app/)**: upload a fundus photo, adjust the quality thresholds, and see the quality check and DR grade.
+
 > **Disclaimer:** This is a research and education project. It is **not a medical device**, has **not been clinically validated**, and must not be used to diagnose patients or make referral decisions. Any "refer" output is illustrative only.
 
 ![Example results](docs/examples.png)
