@@ -19,6 +19,7 @@ The project started during a data-science training program at **SDAIA** (Saudi D
 | `quality.py` | The quality measurements and decision rule |
 | `evaluate_sorter.py` | Measures the sorter against human gradability labels and tunes its thresholds |
 | `grading/train_grader.py` | Trains and evaluates the DR severity grader |
+| `grading/ordinal.py` | The ordinal classifier the grader uses |
 | `pipeline.py` | Runs both steps on a folder: quality check, then grade |
 | `experiments/` | Scripts behind the results reported below |
 | `results/` | Saved outputs of those scripts |
@@ -90,7 +91,22 @@ python sort_images.py INPUT_DIR [--output DIR] [--report results.csv] [--dry-run
 python evaluate_sorter.py IMAGE_DIR labels.csv --tune
 ```
 
-This reports accuracy, balanced accuracy, how many gradeable photos were kept, and how many ungradeable photos were rejected. With `--tune` it searches for better thresholds using 5-fold cross-validation, so the reported estimate isn't measured on the same photos the thresholds were tuned on. It reads the SDAIA metadata format (`Image`, `gradability`) by default.
+This reports accuracy, balanced accuracy, how many gradeable photos were kept, and how many ungradeable photos were rejected. With `--tune` it searches for better thresholds using 5-fold cross-validation, so the reported estimate isn't measured on the same photos the thresholds were tuned on. It reads the SDAIA metadata format (`Image`, `gradability`) by default. See the top of [`evaluate_sorter.py`](evaluate_sorter.py) for the other options (subfolders, several label files, patient-grouped folds, reusing saved measurements).
+
+### Tested against expert labels: DeepDRiD
+
+The SDAIA photos with gradability labels aren't available to me, so the sorter was tested on **[DeepDRiD](https://github.com/deepdrdoc/DeepDRiD)** instead: 1,600 regular fundus photos from Chinese screening programmes, each labelled by experts for overall quality ("good enough for the diagnosis of retinal diseases" or not) and for clarity. Folds keep each patient's four photos together ([output](results/deepdrid_quality.txt)):
+
+| Target | Thresholds | Good photos kept | Poor photos rejected | Balanced accuracy |
+|---|---|---|---|---|
+| Overall quality (758 good, 842 poor) | defaults | 0.997 | **0.021** | 0.509 |
+| | tuned (cross-validated) | 0.648 | 0.716 | **0.682** |
+| Clarity: lesions identifiable (1,445) vs only main vessels (155) | defaults | 0.994 | **0.071** | 0.532 |
+| | tuned (cross-validated) | 0.841 | 0.768 | **0.804** |
+
+**The default thresholds don't transfer to these cameras.** They reject almost nothing, because they were set so that none of the 1,450 APTOS photos would be rejected. DeepDRiD's photos score far above the default sharpness threshold (median 44, against 3.5), so even its unclear photos pass. Sharpness itself carries real signal: it separates clear from unclear photos with an AUC of 0.90. Tuned on DeepDRiD, the thresholds become a minimum sharpness of 25 and a minimum brightness of 60, and the sorter rejects about three quarters of the unclear photos.
+
+Matching DeepDRiD's overall-quality label is harder (0.68 balanced accuracy), because that label also covers artifacts and whether the optic disc and macula are in the frame, which the sorter doesn't measure. **The practical takeaway: run `evaluate_sorter.py --tune` on a labelled sample from each new camera before relying on the sorter.**
 
 ---
 
@@ -169,6 +185,18 @@ Kappa and specificity hold up. **The near-perfect any-DR sensitivity does not: a
 
 The reason the fixed split looks perfect is that **its diseased photos are systematically easier, not just lucky.** Even when they're mixed into cross-validation, the test split's 22 mild cases are almost never called healthy (about 1%), while about 4 in 10 mild cases from the training folders are. The 95% interval for the fixed split (0.948–0.998) can't reveal this, because it only measures random sampling variation, not a difference between where the photos came from. Accuracy isn't comparable between the two columns either, because the pooled set is 80% grade 0 and the test split only 62%.
 
+### Does it work on another hospital's photos?
+
+[`experiments/external_validation.py`](experiments/external_validation.py) tests the grader on the 400 DeepDRiD validation photos (100 patients, graded per eye by DeepDRiD's ophthalmologists), which come from different hospitals, cameras and patients than APTOS ([output](results/external_validation.txt)):
+
+| Trained on | Kappa | Referable-DR AUC | Referable-DR sensitivity / specificity | Severe recall |
+|---|---|---|---|---|
+| APTOS only (the grader above) | **0.209** | 0.755 | **0.150** / 0.982 | 0.015 |
+| DeepDRiD training photos only (300 other patients) | 0.693 | **0.920** | 0.778 / 0.886 | 0.515 |
+| APTOS + DeepDRiD training photos | **0.698** | 0.915 | **0.844** / 0.814 | 0.397 |
+
+**Trained on APTOS alone, the grader does not generalise:** on photos from another hospital it calls most diseased eyes healthy, and catches only 15% of referable cases. The method itself still works there: trained on DeepDRiD photos from other patients, the same pipeline reaches a kappa of 0.69 and a referable-DR AUC of 0.92. It needs training photos from the cameras it will be used on. The Severe grade, which the APTOS model never predicts, is recognised half the time once there are 214 Severe training photos, which supports the explanation above.
+
 ### Full pipeline
 
 ```bash
@@ -181,11 +209,13 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
 
 ## Limitations and next steps
 
-- **The sorter's thresholds are set from two small sets plus visual inspection, not from gradability labels.** The sharpness gap is clear on these sets (blurry photos score at most 1.9 even after re-saving, while the softest doctor-graded photo scores 6.6, against a threshold of 3.5), but they come from only a few cameras. The SDAIA metadata includes clinician gradability labels for 1,332 photos, and running `evaluate_sorter.py --tune` on those is the most important next step.
+- **The sorter's default thresholds are camera-specific.** They were set on the SDAIA sample and the APTOS photos, and on DeepDRiD they reject almost no poor photos until they are re-tuned. Each new camera needs a labelled sample and `evaluate_sorter.py --tune`. The SDAIA metadata includes clinician gradability labels for 1,332 photos; testing on those photos would still be the most relevant check for Saudi clinics.
+- **The sorter doesn't check framing or artifacts.** DeepDRiD's quality label also covers whether the optic disc and macula are in view and whether artifacts cover the retina, which is why tuned thresholds only reach 0.68 balanced accuracy on it.
 - **The contrast check only catches fully washed-out photos.** It cleanly separates the two pale, featureless SDAIA photos (contrast 0.02) from every doctor-graded photo (0.048 or more). Moderately hazy photos (0.07–0.10), however, overlap with sharp doctor-graded ones, so contrast alone can't reject them. The sharpness check catches those instead.
 - **The grader's backbone is frozen.** Fine-tuning ResNet18 end to end on a GPU (with augmentation) would likely improve the distinction between grades, especially Mild vs Moderate.
 - **There are too few severe cases on disk.** Only 7 of the 154 Severe photos listed in the training CSV are in the training folder (see "Why it never predicts Severe"). Training on the full set of listed photos is the most direct fix.
-- **The grader dataset is small and imbalanced.** 85% of the training photos are grade 0, while the test split has much more disease (38%). The repeated cross-validation above shows the headline numbers are stable, apart from any-DR sensitivity, and that the fixed test split is easier than the rest. A separate test set from a different clinic or camera is still needed to know how the grader generalises.
+- **The grader doesn't transfer across hospitals.** Trained on APTOS alone, it catches only 15% of referable cases on DeepDRiD. It needs training photos from the cameras it will be used on, and its numbers on APTOS should not be read as how it would perform elsewhere.
+- **The grader dataset is small and imbalanced.** 85% of the training photos are grade 0, while the test split has much more disease (38%). The repeated cross-validation above shows the headline numbers are stable, apart from any-DR sensitivity, and that the fixed test split is easier than the rest.
 
 ## Project history
 
@@ -198,12 +228,14 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
    - Thresholds were stress-tested on doctor-graded photos.
    - Added the DR grader and the full pipeline, with confidence intervals and repeated cross-validation.
    - Switched the grader to an ordinal model and traced the missing Severe grade to the training photos on disk.
+   - Tested the sorter and the grader on DeepDRiD, a dataset from different hospitals and cameras.
 
 ## Data
 
 **No datasets are included.**
 - The SDAIA screening images and metadata contain clinical information that can't be shared.
 - The grading experiments used 1,450 retinal photos labelled 0–4 in the format of the APTOS 2019 Blindness Detection dataset (`id_code`, `diagnosis`), provided as a course task.
+- External tests use **DeepDRiD** ([github.com/deepdrdoc/DeepDRiD](https://github.com/deepdrdoc/DeepDRiD), CC BY-SA 4.0): R. Liu et al., "DeepDRiD: Diabetic Retinopathy—Grading and Image Quality Estimation Challenge", *Patterns* 3(6), 100512, 2022, [doi:10.1016/j.patter.2022.100512](https://doi.org/10.1016/j.patter.2022.100512). Only summary results are included here.
 - The `examples/` folder contains three sample photos, with camera metadata removed, so the sorter can be run out of the box.
 - The ResNet18 weights ([ONNX Model Zoo](https://github.com/onnx/models), Apache-2.0) are downloaded automatically on first use and checked against a SHA-256 checksum. If the download link ever stops working, download `resnet18-v1-7.onnx` from the ONNX Model Zoo yourself and place it in `models/`.
 

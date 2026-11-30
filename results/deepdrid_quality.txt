@@ -1,0 +1,50 @@
+DeepDRiD regular fundus photos (training + validation), measured with the default sorter.
+Labels: the dataset's expert annotations. Folds keep each patient's photos together.
+
+=== Target A: 'Overall quality' (1 = good, 0 = poor) ===
+1600 labelled images: 758 gradeable, 842 ungradeable
+
+Default thresholds
+  accuracy                        0.484
+  balanced accuracy               0.509
+  gradeable photos kept           0.997
+  ungradeable photos rejected     0.021
+  confusion: kept-good 756, rejected-bad 18, kept-bad 824, rejected-good 2
+
+Tuned thresholds (5-fold cross-validated estimate)
+  accuracy                        0.684
+  balanced accuracy               0.682
+  gradeable photos kept           0.648
+  ungradeable photos rejected     0.716
+  confusion: kept-good 491, rejected-bad 603, kept-bad 239, rejected-good 267
+
+Thresholds tuned on all labelled images (use these going forward):
+  --min-brightness 70
+  --max-brightness 220
+  --min-contrast 0.0
+  --min-diameter 0
+  --min-sharpness 50.0
+
+=== Target B: Clarity 6 or higher (level III vessels and lesions visible) vs 1-4 ===
+1600 labelled images: 1445 gradeable, 155 ungradeable
+
+Default thresholds
+  accuracy                        0.904
+  balanced accuracy               0.532
+  gradeable photos kept           0.994
+  ungradeable photos rejected     0.071
+  confusion: kept-good 1436, rejected-bad 11, kept-bad 144, rejected-good 9
+
+Tuned thresholds (5-fold cross-validated estimate)
+  accuracy                        0.834
+  balanced accuracy               0.804
+  gradeable photos kept           0.841
+  ungradeable photos rejected     0.768
+  confusion: kept-good 1215, rejected-bad 119, kept-bad 36, rejected-good 230
+
+Thresholds tuned on all labelled images (use these going forward):
+  --min-brightness 60
+  --max-brightness 256
+  --min-contrast 0.0
+  --min-diameter 0
+  --min-sharpness 25.0
