@@ -4,8 +4,11 @@ Train and evaluate a diabetic-retinopathy severity grader.
 Grades follow the usual 0-4 scale:
     0 no DR, 1 mild, 2 moderate, 3 severe, 4 proliferative
 
-Pipeline: pretrained ResNet18 features (see features.py) -> standardisation
--> logistic regression. The regularisation strength is chosen by 5-fold
+Pipeline: pretrained ResNet18 features (see features.py) -> an ordinal
+classifier (see ordinal.py): one logistic regression per cut point, "is the
+grade higher than k?". This uses the order of the grades, which matters for
+the rare Severe grade. --model multinomial gives the earlier plain
+multinomial logistic regression for comparison. The regularisation strength is chosen by 5-fold
 cross-validation on train+validation combined; the test set is used once, at
 the end, for the reported numbers. Each headline number comes with a 95%
 confidence interval, so it is clear how much it could move with a different
@@ -42,6 +45,7 @@ from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from features import FeatureExtractor  # noqa: E402
+from ordinal import CumulativeOrdinalClassifier  # noqa: E402
 
 GRADE_NAMES = ["No DR", "Mild", "Moderate", "Severe", "Proliferative"]
 C_GRID = [0.01, 0.03, 0.1, 0.3]
@@ -66,18 +70,23 @@ def load_split(csv_path, image_dir, id_col, label_col):
     return ids, paths, np.array(labels)
 
 
-def cached_features(extractor, ids, paths, cache_path):
+def cached_features(get_extractor, ids, paths, cache_path):
     if cache_path and os.path.exists(cache_path):
         cached = np.load(cache_path, allow_pickle=False)
         if list(cached["ids"]) == ids:
             return cached["features"]
-    features = extractor.from_files(paths)
+    features = get_extractor().from_files(paths)
     if cache_path:
         np.savez(cache_path, ids=np.array(ids), features=features)
     return features
 
 
-def make_model(c):
+MODEL_KINDS = ("ordinal", "multinomial")
+
+
+def make_model(c, kind="ordinal"):
+    if kind == "ordinal":
+        return CumulativeOrdinalClassifier(C=c)
     return make_pipeline(StandardScaler(),
                          LogisticRegression(C=c, class_weight="balanced", max_iter=5000))
 
@@ -193,16 +202,25 @@ def main():
     p.add_argument("--label-col", default="diagnosis")
     p.add_argument("--out", default="results/grader", help="Folder for the model and metrics")
     p.add_argument("--cache", default="features_cache", help="Folder for cached features")
+    p.add_argument("--model", choices=MODEL_KINDS, default="ordinal",
+                   help="ordinal (default) or the earlier multinomial logistic regression")
     args = p.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
     os.makedirs(args.cache, exist_ok=True)
-    extractor = FeatureExtractor()
+    extractor = None
+
+    def get_extractor():
+        # Only load the network when some features are not cached yet.
+        nonlocal extractor
+        if extractor is None:
+            extractor = FeatureExtractor()
+        return extractor
 
     def split_data(name):
         ids, paths, y = load_split(getattr(args, f"{name}_csv"), getattr(args, f"{name}_dir"),
                                    args.id_col, args.label_col)
-        X = cached_features(extractor, ids, paths, os.path.join(args.cache, f"{name}.npz"))
+        X = cached_features(get_extractor, ids, paths, os.path.join(args.cache, f"{name}.npz"))
         return X, y
 
     X_train, y_train = split_data("train")
@@ -215,15 +233,17 @@ def main():
     folds = StratifiedKFold(5, shuffle=True, random_state=0)
     cv_scores = {}
     for c in C_GRID:
-        proba = cross_val_predict(make_model(c), X_train, y_train, cv=folds, method="predict_proba")
+        proba = cross_val_predict(make_model(c, args.model), X_train, y_train, cv=folds,
+                                  method="predict_proba")
         cv_scores[c] = cohen_kappa_score(y_train, proba.argmax(1), weights="quadratic")
         print(f"  C={c:<5} cross-validated kappa = {cv_scores[c]:.3f}")
     best_c = max(cv_scores, key=cv_scores.get)
 
-    model = make_model(best_c).fit(X_train, y_train)
+    model = make_model(best_c, args.model).fit(X_train, y_train)
     test_proba = model.predict_proba(X_test)
     metrics = evaluate(y_test, test_proba)
     metrics["confidence_intervals_95"] = confidence_intervals(y_test, test_proba)
+    metrics["model"] = args.model
     metrics["chosen_C"] = best_c
     metrics["cross_validated_kappa"] = round(float(cv_scores[best_c]), 3)
     metrics["n_training_images"] = int(len(y_train))

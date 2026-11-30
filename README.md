@@ -101,7 +101,7 @@ This reports accuracy, balanced accuracy, how many gradeable photos were kept, a
 The grader uses **transfer learning with a frozen backbone**:
 1. Each photo is cropped to the retina, padded to a square and resized to 320 px.
 2. The photo and its mirror image are passed through **ResNet18 pretrained on ImageNet** (ONNX Model Zoo weights, run with OpenCV, so no deep-learning framework is needed).
-3. The 512 features from the final pooling layer go to a **logistic regression** with balanced class weights.
+3. The 512 features from the final pooling layer go to an **ordinal classifier** ([`grading/ordinal.py`](grading/ordinal.py)): four logistic regressions with balanced class weights, each answering "is the grade higher than k?" ([Frank & Hall, 2001](https://doi.org/10.1007/3-540-44795-4_13)). Unlike a plain multinomial classifier, it uses the fact that the grades are ordered, so every photo helps place the cut points around rare grades. `--model multinomial` trains the earlier plain logistic regression for comparison.
 4. Its regularisation strength is chosen by **5-fold cross-validation** on the 1,171 training and validation photos. The 279 test photos are used only once, for the numbers below.
 
 ```bash
@@ -117,14 +117,40 @@ The ranges in brackets are 95% confidence intervals: Wilson intervals for sensit
 
 | Metric | Result |
 |---|---|
-| **Any DR vs none** | AUC **0.997** (0.993–1.000), sensitivity **1.00** (0.965–1.00), specificity **0.965** (0.926–0.984) |
-| **Referable DR** (grade 2 or higher) | AUC **0.942** (0.911–0.968), sensitivity 0.845 (0.753–0.907), specificity 0.918 (0.871–0.949) |
-| 5-grade agreement (quadratic weighted kappa) | **0.828** (0.770–0.880) |
+| **Any DR vs none** | AUC **0.998** (0.995–1.000), sensitivity **0.991** (0.948–0.998), specificity **0.965** (0.926–0.984) |
+| **Referable DR** (grade 2 or higher) | AUC **0.962** (0.938–0.981), sensitivity **0.917** (0.838–0.959), specificity 0.892 (0.841–0.928) |
+| 5-grade agreement (quadratic weighted kappa) | **0.828** (0.771–0.879) |
 | 5-grade accuracy | 0.785 (0.733–0.829); always guessing "no DR" would score 0.620 |
 
 ![Confusion matrix](results/grader/confusion_matrix.png)
 
-On this split, the model reliably separates healthy from diseased eyes (but see the next section on how much the split flatters that). Telling the disease grades apart is harder: it never predicts **Severe**, because only 7 of the training photos are grade 3, and it often confuses Mild and Moderate. Full metrics are in [`results/grader/metrics.json`](results/grader/metrics.json).
+On this split, the model reliably separates healthy from diseased eyes (but see "Does the split matter?" on how much the split flatters that). Telling the disease grades apart is harder: it still never predicts **Severe** (see the next section for why), and it often confuses Mild with Moderate. Full metrics are in [`results/grader/metrics.json`](results/grader/metrics.json).
+
+### Why it never predicts Severe
+
+[`experiments/severe_grade.py`](experiments/severe_grade.py) compares the grades listed in each labels CSV with the photos actually in each image folder ([output](results/severe_grade.txt)):
+
+| Split | Listed in CSV (grades 0–4) | Photos on disk (grades 0–4) |
+|---|---|---|
+| Train | 2,930: 1,434 / 300 / 808 / **154** / 234 | 1,051: 891 / 36 / 88 / **7** / 29 |
+| Validation | 366: 172 / 40 / 104 / 22 / 28 | 120: 103 / 1 / 12 / 0 / 4 |
+| Test | 366: 199 / 30 / 87 / 17 / 33 | 279: 173 / 22 / 49 / 12 / 23 |
+
+**The photos on disk are not a random sample of the labels.** The training CSV lists 154 Severe photos, but only 7 of them are in the training folder, and grade 0 rises from 49% of the listed photos to 85% of those present. No classifier can learn a grade from 7 examples, so the real fix is the missing training photos, not a different model.
+
+Switching to the ordinal model still helps. Compared on the same features:
+
+| | Multinomial (earlier) | **Ordinal (current)** |
+|---|---|---|
+| Test kappa | 0.820 | **0.828** |
+| Test referable-DR sensitivity / specificity | 0.786 / 0.908 | **0.917** / 0.892 |
+| Test referable-DR AUC | 0.940 | **0.962** |
+| Severe test photos still referred (graded 2+) | 11 of 12 (1 called Mild) | **12 of 12** (5 Moderate, 7 Proliferative) |
+| Repeated cross-validation kappa (5×5, 1,450 photos) | 0.828 | **0.850** |
+| Repeated cross-validation referable-DR sensitivity | 0.831 | **0.867** |
+| Repeated cross-validation Severe recall | 0.105 | 0.168 |
+
+The ordinal model refers more diseased eyes at almost the same specificity, and every Severe test photo now lands on the "refer" side, which is what matters for screening. Recognising Severe as its own grade still needs more Severe training photos. (The multinomial numbers differ slightly from earlier versions of this README because the features were recomputed with a newer OpenCV.)
 
 ### Does the split matter?
 
@@ -132,16 +158,16 @@ The numbers above come from one fixed train/test split. To check how much they d
 
 | Metric | Fixed test split | Repeated cross-validation (mean, lowest–highest) |
 |---|---|---|
-| Kappa | 0.828 | 0.826 (0.822–0.832) |
-| Any-DR AUC | 0.997 | 0.983 (0.980–0.984) |
-| Any-DR sensitivity | 1.00 | **0.908** (0.901–0.915) |
-| Any-DR specificity | 0.965 | 0.967 (0.961–0.971) |
-| Referable-DR AUC | 0.942 | 0.975 (0.972–0.977) |
-| Referable-DR sensitivity | 0.845 | 0.831 (0.826–0.839) |
+| Kappa | 0.828 | 0.850 (0.843–0.856) |
+| Any-DR AUC | 0.998 | 0.985 (0.979–0.989) |
+| Any-DR sensitivity | 0.991 | **0.902** (0.898–0.905) |
+| Any-DR specificity | 0.965 | 0.982 (0.978–0.988) |
+| Referable-DR AUC | 0.962 | 0.982 (0.977–0.987) |
+| Referable-DR sensitivity | 0.917 | 0.867 (0.853–0.879) |
 
-Kappa and specificity hold up. **The perfect any-DR sensitivity does not: across all photos it is about 0.91.** Mild cases are what the model misses. About a quarter of them (16 of 59) are called healthy, against 7% of moderate cases and none of the severe or proliferative ones.
+Kappa and specificity hold up. **The near-perfect any-DR sensitivity does not: across all photos it is about 0.90.** Mild cases are what the model misses. About a quarter of them (16 of 59) are called healthy, against 7% of moderate cases and about 2% of severe or proliferative ones.
 
-The reason the fixed split looks perfect is that **its diseased photos are systematically easier, not just lucky.** Even when they're mixed into cross-validation, none of the test split's 22 mild cases is ever called healthy, while about 4 in 10 mild cases from the training folders are. The 95% interval for the fixed split (0.965–1.00) can't reveal this, because it only measures random sampling variation, not a difference between where the photos came from. Accuracy isn't comparable between the two columns either, because the pooled set is 80% grade 0 and the test split only 62%.
+The reason the fixed split looks perfect is that **its diseased photos are systematically easier, not just lucky.** Even when they're mixed into cross-validation, the test split's 22 mild cases are almost never called healthy (about 1%), while about 4 in 10 mild cases from the training folders are. The 95% interval for the fixed split (0.948–0.998) can't reveal this, because it only measures random sampling variation, not a difference between where the photos came from. Accuracy isn't comparable between the two columns either, because the pooled set is 80% grade 0 and the test split only 62%.
 
 ### Full pipeline
 
@@ -158,7 +184,7 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
 - **The sorter's thresholds are set from two small sets plus visual inspection, not from gradability labels.** The sharpness gap is clear on these sets (blurry photos score at most 1.9 even after re-saving, while the softest doctor-graded photo scores 6.6, against a threshold of 3.5), but they come from only a few cameras. The SDAIA metadata includes clinician gradability labels for 1,332 photos, and running `evaluate_sorter.py --tune` on those is the most important next step.
 - **The contrast check only catches fully washed-out photos.** It cleanly separates the two pale, featureless SDAIA photos (contrast 0.02) from every doctor-graded photo (0.048 or more). Moderately hazy photos (0.07–0.10), however, overlap with sharp doctor-graded ones, so contrast alone can't reject them. The sharpness check catches those instead.
 - **The grader's backbone is frozen.** Fine-tuning ResNet18 end to end on a GPU (with augmentation) would likely improve the distinction between grades, especially Mild vs Moderate.
-- **There are too few severe cases.** Only 7 training photos are grade 3. More data, or merging grades into "refer / don't refer", would help.
+- **There are too few severe cases on disk.** Only 7 of the 154 Severe photos listed in the training CSV are in the training folder (see "Why it never predicts Severe"). Training on the full set of listed photos is the most direct fix.
 - **The grader dataset is small and imbalanced.** 85% of the training photos are grade 0, while the test split has much more disease (38%). The repeated cross-validation above shows the headline numbers are stable, apart from any-DR sensitivity, and that the fixed test split is easier than the rest. A separate test set from a different clinic or camera is still needed to know how the grader generalises.
 
 ## Project history
@@ -171,6 +197,7 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
    - Added a contrast check for washed-out photos, duplicate detection, and an evaluation and tuning tool.
    - Thresholds were stress-tested on doctor-graded photos.
    - Added the DR grader and the full pipeline, with confidence intervals and repeated cross-validation.
+   - Switched the grader to an ordinal model and traced the missing Severe grade to the training photos on disk.
 
 ## Data
 

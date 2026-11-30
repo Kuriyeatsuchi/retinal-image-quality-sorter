@@ -12,22 +12,22 @@
   "accuracy_always_majority_grade": 0.62,
   "recall_per_grade": {
     "No DR": 0.965,
-    "Mild": 0.409,
+    "Mild": 0.182,
     "Moderate": 0.653,
     "Severe": 0.0,
-    "Proliferative": 0.478
+    "Proliferative": 0.696
   },
   "any_dr_vs_none": {
-    "auc": 0.997,
-    "sensitivity": 1.0,
+    "auc": 0.998,
+    "sensitivity": 0.991,
     "specificity": 0.965,
     "positives": 106,
     "negatives": 173
   },
   "referable_dr_grade2plus": {
-    "auc": 0.942,
-    "sensitivity": 0.845,
-    "specificity": 0.918,
+    "auc": 0.962,
+    "sensitivity": 0.917,
+    "specificity": 0.892,
     "positives": 84,
     "negatives": 195
   },
@@ -41,31 +41,31 @@
     ],
     [
       0,
-      9,
-      12,
+      4,
+      14,
       0,
-      1
+      4
     ],
     [
-      0,
-      11,
+      1,
+      4,
       32,
       0,
-      6
+      12
     ],
     [
       0,
       0,
-      10,
+      5,
       0,
-      2
+      7
     ],
     [
       0,
       2,
-      10,
+      5,
       0,
-      11
+      16
     ]
   ],
   "confidence_intervals_95": {
@@ -74,35 +74,36 @@
       0.829
     ],
     "any_dr_sensitivity": [
-      0.965,
-      1.0
+      0.948,
+      0.998
     ],
     "any_dr_specificity": [
       0.926,
       0.984
     ],
     "referable_dr_sensitivity": [
-      0.753,
-      0.907
+      0.838,
+      0.959
     ],
     "referable_dr_specificity": [
-      0.871,
-      0.949
+      0.841,
+      0.928
     ],
     "quadratic_weighted_kappa": [
-      0.77,
-      0.88
+      0.771,
+      0.879
     ],
     "any_dr_auc": [
-      0.993,
+      0.995,
       1.0
     ],
     "referable_dr_auc": [
-      0.911,
-      0.968
+      0.938,
+      0.981
     ]
   },
-  "chosen_C": 0.3,
-  "cross_validated_kappa": 0.854,
+  "model": "ordinal",
+  "chosen_C": 0.03,
+  "cross_validated_kappa": 0.859,
   "n_training_images": 1171
 }

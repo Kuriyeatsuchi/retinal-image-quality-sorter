@@ -1,0 +1,18 @@
+1. Grades listed in each labels CSV vs photos present on disk (counts for grades 0-4)
+  train  listed  2930 [1434, 300, 808, 154, 234]   on disk  1051 [891, 36, 88, 7, 29]
+  val    listed   366 [172, 40, 104, 22, 28]   on disk   120 [103, 1, 12, 0, 4]
+  test   listed   366 [199, 30, 87, 17, 33]   on disk   279 [173, 22, 49, 12, 23]
+
+2. Models compared (1171 train+validation photos, 279 test photos, 7 Severe in training, 12 in test)
+
+  ordinal (C=0.03)
+    test: kappa 0.828, accuracy 0.785, referable DR sensitivity 0.917, specificity 0.892
+    test: Severe recall 0.000 (0 photos called Severe)
+    test: Severe photos were graded as Moderate 5, Proliferative 7
+    3x5-fold cross-validation on train+validation: kappa 0.863
+
+  multinomial (C=0.1)
+    test: kappa 0.820, accuracy 0.767, referable DR sensitivity 0.786, specificity 0.908
+    test: Severe recall 0.000 (0 photos called Severe)
+    test: Severe photos were graded as Mild 1, Moderate 11
+    3x5-fold cross-validation on train+validation: kappa 0.827

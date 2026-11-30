@@ -12,7 +12,7 @@ It reuses the cached features written by grading/train_grader.py.
 
 Usage:
     python experiments/repeated_cv.py --cache features_cache \
-        --labels train.csv valid.csv test.csv [--repeats 5]
+        --labels train.csv valid.csv test.csv [--repeats 5] [--model multinomial]
 """
 
 import argparse
@@ -26,16 +26,16 @@ from sklearn.metrics import accuracy_score, cohen_kappa_score, roc_auc_score
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grading"))
-from train_grader import C_GRID, make_model  # noqa: E402
+from train_grader import C_GRID, MODEL_KINDS, make_model  # noqa: E402
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
-def choose_c(X, y, seed):
+def choose_c(X, y, seed, kind):
     folds = StratifiedKFold(3, shuffle=True, random_state=seed)
     scores = {}
     for c in C_GRID:
-        proba = cross_val_predict(make_model(c), X, y, cv=folds, method="predict_proba")
+        proba = cross_val_predict(make_model(c, kind), X, y, cv=folds, method="predict_proba")
         scores[c] = cohen_kappa_score(y, proba.argmax(1), weights="quadratic")
     return max(scores, key=scores.get)
 
@@ -51,6 +51,7 @@ def metrics(y, proba):
         "any_dr_specificity": np.mean((pred == 0)[y == 0]),
         "referable_dr_sensitivity": np.mean((pred >= 2)[y >= 2]),
         "referable_dr_specificity": np.mean((pred < 2)[y < 2]),
+        "severe_recall": np.mean(pred[y == 3] == 3),
     }
 
 
@@ -61,6 +62,7 @@ def main():
     p.add_argument("--id-col", default="id_code")
     p.add_argument("--label-col", default="diagnosis")
     p.add_argument("--repeats", type=int, default=5)
+    p.add_argument("--model", choices=MODEL_KINDS, default="ordinal")
     args = p.parse_args()
 
     grades = {}
@@ -77,16 +79,17 @@ def main():
             y.extend(grades[str(i)] for i in z["ids"])
     X, y = np.vstack(X), np.array(y)
     print(f"{len(y)} photos pooled, grade counts {np.bincount(y, minlength=5).tolist()}")
-    print(f"{args.repeats} x 5-fold cross-validation, regularisation chosen inside each training fold\n")
+    print(f"{args.model} model, {args.repeats} x 5-fold cross-validation, "
+          f"regularisation chosen inside each training fold\n")
 
     runs = []
     for repeat in range(args.repeats):
         proba = np.zeros((len(y), 5))
         chosen = []
         for train, test in StratifiedKFold(5, shuffle=True, random_state=repeat).split(X, y):
-            c = choose_c(X[train], y[train], seed=repeat)
+            c = choose_c(X[train], y[train], seed=repeat, kind=args.model)
             chosen.append(c)
-            proba[test] = make_model(c).fit(X[train], y[train]).predict_proba(X[test])
+            proba[test] = make_model(c, args.model).fit(X[train], y[train]).predict_proba(X[test])
         m = metrics(y, proba)
         runs.append(m)
         print(f"repeat {repeat + 1}: kappa {m['kappa']:.3f}  any-DR AUC {m['any_dr_auc']:.3f}  "
