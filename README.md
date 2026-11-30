@@ -81,7 +81,7 @@ python sort_images.py INPUT_DIR [--output DIR] [--report results.csv] [--dry-run
 | v3 with a light sharpness blur (earlier version) | **7 / 35 changed**: compression artifacts made blurry photos look sharp | 0 / 35 |
 | v3 (current) | **0 / 35** | **0 / 35** |
 
-**Stress test on 1,450 doctor-graded photos from other cameras.** These photos come from the DR grading dataset below. Doctors graded every one of them, so a good quality check should reject almost none.
+**Stress test on 1,450 doctor-graded photos from other cameras.** These photos are the APTOS subset that earlier versions of the grader used (see Step 2). Doctors graded every one of them, so a good quality check should reject almost none.
 - **First defaults** (minimum diameter 1,000 px, and a sharpness check on an earlier, lighter-blur scale) rejected **364** of them. 331 were rejected for low resolution, but grading accuracy on those photos was just as good as on the rest ([output](results/quality_vs_grading.txt)). The resolution rule was really detecting the camera, the same problem the file-size rule had.
 - **Current defaults** reject **0** of the 1,450 ([output](results/stress_test_current_defaults.txt)), and still produce the same 29/22 split on the SDAIA sample. The lowest sharpness among them is 6.6, compared with the 3.5 threshold and at most 1.9 for the blurry SDAIA photos, even after re-saving them. The lowest contrast is 0.048, compared with the 0.03 threshold and 0.02 for the two washed-out SDAIA photos. That includes the 35 doctor-graded photos brighter than 200, which keep a contrast of at least 0.086.
 
@@ -117,8 +117,8 @@ Matching DeepDRiD's overall-quality label is harder (0.68 balanced accuracy), be
 The grader uses **transfer learning with a frozen backbone**:
 1. Each photo is cropped to the retina, padded to a square and resized to 320 px.
 2. The photo and its mirror image are passed through **ResNet18 pretrained on ImageNet** (ONNX Model Zoo weights, run with OpenCV, so no deep-learning framework is needed).
-3. The 512 features from the final pooling layer go to an **ordinal classifier** ([`grading/ordinal.py`](grading/ordinal.py)): four logistic regressions with balanced class weights, each answering "is the grade higher than k?" ([Frank & Hall, 2001](https://doi.org/10.1007/3-540-44795-4_13)). Unlike a plain multinomial classifier, it uses the fact that the grades are ordered, so every photo helps place the cut points around rare grades. `--model multinomial` trains the earlier plain logistic regression for comparison.
-4. Its regularisation strength is chosen by **5-fold cross-validation** on the 1,171 training and validation photos. The 279 test photos are used only once, for the numbers below.
+3. The 512 features from the final pooling layer go to an **ordinal classifier** ([`grading/ordinal.py`](grading/ordinal.py)): four logistic regressions with balanced class weights, each answering "is the grade higher than k?" ([Frank & Hall, 2001](https://doi.org/10.1007/3-540-44795-4_13)). It uses the fact that the grades are ordered. `--model multinomial` trains a plain multinomial logistic regression instead (see the comparison below).
+4. Its regularisation strength is chosen by **5-fold cross-validation** on the 3,296 training and validation photos. The 366 test photos are used only once, for the numbers below.
 
 ```bash
 python grading/train_grader.py \
@@ -127,63 +127,37 @@ python grading/train_grader.py \
     --test-csv test.csv   --test-dir test_images
 ```
 
-### Test results (279 photos)
+### Test results (366 photos)
 
-The ranges in brackets are 95% confidence intervals: Wilson intervals for sensitivity, specificity and accuracy, and bootstrap intervals for AUC and kappa. They show how much each number could move with a different sample of 279 photos.
+The data is the full APTOS 2019 training set (3,662 photos), split into 2,930 training, 366 validation and 366 test photos. The ranges in brackets are 95% confidence intervals: Wilson intervals for sensitivity, specificity and accuracy, and bootstrap intervals for AUC and kappa.
 
 | Metric | Result |
 |---|---|
-| **Any DR vs none** | AUC **0.998** (0.995–1.000), sensitivity **0.991** (0.948–0.998), specificity **0.965** (0.926–0.984) |
-| **Referable DR** (grade 2 or higher) | AUC **0.962** (0.938–0.981), sensitivity **0.917** (0.838–0.959), specificity 0.892 (0.841–0.928) |
-| 5-grade agreement (quadratic weighted kappa) | **0.828** (0.771–0.879) |
-| 5-grade accuracy | 0.785 (0.733–0.829); always guessing "no DR" would score 0.620 |
+| **Any DR vs none** | AUC **0.998** (0.995–0.999), sensitivity **0.970** (0.932–0.987), specificity **0.970** (0.936–0.986) |
+| **Referable DR** (grade 2 or higher) | AUC **0.975** (0.961–0.987), sensitivity **0.891** (0.827–0.933), specificity 0.930 (0.890–0.957) |
+| 5-grade agreement (quadratic weighted kappa) | **0.831** (0.785–0.875) |
+| 5-grade accuracy | 0.757 (0.710–0.798); always guessing "no DR" would score 0.544 |
 
 ![Confusion matrix](results/grader/confusion_matrix.png)
 
-On this split, the model reliably separates healthy from diseased eyes (but see "Does the split matter?" on how much the split flatters that). Telling the disease grades apart is harder: it still never predicts **Severe** (see the next section for why), and it often confuses Mild with Moderate. Full metrics are in [`results/grader/metrics.json`](results/grader/metrics.json).
-
-### Why it never predicts Severe
-
-[`experiments/severe_grade.py`](experiments/severe_grade.py) compares the grades listed in each labels CSV with the photos actually in each image folder ([output](results/severe_grade.txt)):
-
-| Split | Listed in CSV (grades 0–4) | Photos on disk (grades 0–4) |
-|---|---|---|
-| Train | 2,930: 1,434 / 300 / 808 / **154** / 234 | 1,051: 891 / 36 / 88 / **7** / 29 |
-| Validation | 366: 172 / 40 / 104 / 22 / 28 | 120: 103 / 1 / 12 / 0 / 4 |
-| Test | 366: 199 / 30 / 87 / 17 / 33 | 279: 173 / 22 / 49 / 12 / 23 |
-
-**The photos on disk are not a random sample of the labels.** The training CSV lists 154 Severe photos, but only 7 of them are in the training folder, and grade 0 rises from 49% of the listed photos to 85% of those present. No classifier can learn a grade from 7 examples, so the real fix is the missing training photos, not a different model.
-
-Switching to the ordinal model still helps. Compared on the same features:
-
-| | Multinomial (earlier) | **Ordinal (current)** |
-|---|---|---|
-| Test kappa | 0.820 | **0.828** |
-| Test referable-DR sensitivity / specificity | 0.786 / 0.908 | **0.917** / 0.892 |
-| Test referable-DR AUC | 0.940 | **0.962** |
-| Severe test photos still referred (graded 2+) | 11 of 12 (1 called Mild) | **12 of 12** (5 Moderate, 7 Proliferative) |
-| Repeated cross-validation kappa (5×5, 1,450 photos) | 0.828 | **0.850** |
-| Repeated cross-validation referable-DR sensitivity | 0.831 | **0.867** |
-| Repeated cross-validation Severe recall | 0.105 | 0.168 |
-
-The ordinal model refers more diseased eyes at almost the same specificity, and every Severe test photo now lands on the "refer" side, which is what matters for screening. Recognising Severe as its own grade still needs more Severe training photos. (The multinomial numbers differ slightly from earlier versions of this README because the features were recomputed with a newer OpenCV.)
+The model reliably separates healthy from diseased eyes and refers about 9 in 10 referable cases. Telling the disease grades apart is harder: Moderate is often called Severe or Proliferative, and only 4 of the 17 Severe photos are graded Severe, although 16 of them are referred. Full metrics are in [`results/grader/metrics.json`](results/grader/metrics.json).
 
 ### Does the split matter?
 
-The numbers above come from one fixed train/test split. To check how much they depend on that split, [`experiments/repeated_cv.py`](experiments/repeated_cv.py) pools all 1,450 photos and runs 5 repeats of 5-fold cross-validation. Every photo is tested by a model that never saw it, and the regularisation is chosen inside each training fold ([output](results/grader/repeated_cv.txt)):
+[`experiments/repeated_cv.py`](experiments/repeated_cv.py) pools all 3,662 photos and runs 3 repeats of 5-fold cross-validation, with the regularisation chosen inside each training fold, so every photo is tested by a model that never saw it ([ordinal](results/grader/repeated_cv.txt), [multinomial](results/grader/repeated_cv_multinomial.txt)):
 
-| Metric | Fixed test split | Repeated cross-validation (mean, lowest–highest) |
-|---|---|---|
-| Kappa | 0.828 | 0.850 (0.843–0.856) |
-| Any-DR AUC | 0.998 | 0.985 (0.979–0.989) |
-| Any-DR sensitivity | 0.991 | **0.902** (0.898–0.905) |
-| Any-DR specificity | 0.965 | 0.982 (0.978–0.988) |
-| Referable-DR AUC | 0.962 | 0.982 (0.977–0.987) |
-| Referable-DR sensitivity | 0.917 | 0.867 (0.853–0.879) |
+| Metric | Fixed test split | Repeated cross-validation, ordinal | Repeated cross-validation, multinomial |
+|---|---|---|---|
+| Kappa | 0.831 | 0.829 (0.826–0.832) | **0.835** (0.832–0.837) |
+| Any-DR AUC | 0.998 | 0.993 (0.993–0.994) | 0.992 (0.992–0.993) |
+| Any-DR sensitivity / specificity | 0.970 / 0.970 | 0.962 / 0.975 | 0.969 / 0.966 |
+| Referable-DR AUC | 0.975 | 0.973 (0.972–0.975) | 0.975 (0.975–0.975) |
+| Referable-DR sensitivity / specificity | 0.891 / 0.930 | **0.897** / 0.930 | 0.841 / **0.950** |
+| Severe recall | 0.235 | 0.292 | **0.487** |
 
-Kappa and specificity hold up. **The near-perfect any-DR sensitivity does not: across all photos it is about 0.90.** Mild cases are what the model misses. About a quarter of them (16 of 59) are called healthy, against 7% of moderate cases and about 2% of severe or proliferative ones.
+The fixed split gives the same picture as cross-validation, so the headline numbers aren't an accident of the split. The two classifiers rank photos equally well (same AUCs); they differ in where they draw the lines. **The ordinal model refers more diseased eyes (0.90 vs 0.84 sensitivity) at the cost of more false referrals; the multinomial model recognises Severe as its own grade more often.** For screening, missing a referable eye is the worse error, so the ordinal model is the default.
 
-The reason the fixed split looks perfect is that **its diseased photos are systematically easier, not just lucky.** Even when they're mixed into cross-validation, the test split's 22 mild cases are almost never called healthy (about 1%), while about 4 in 10 mild cases from the training folders are. The 95% interval for the fixed split (0.948–0.998) can't reveal this, because it only measures random sampling variation, not a difference between where the photos came from. Accuracy isn't comparable between the two columns either, because the pooled set is 80% grade 0 and the test split only 62%.
+**History: why earlier versions never predicted Severe.** Earlier versions of this project trained on a 1,450-photo subset of these labels that came with a course task. [`experiments/severe_grade.py`](experiments/severe_grade.py) showed that the subset was far from random: only 7 of the 154 Severe training photos were in it, and 85% of its photos were grade 0 ([output](results/severe_grade.txt)). No model can learn a grade from 7 examples. With all 3,662 photos, Severe recall rises from 0 to 0.29 (ordinal) or 0.49 (multinomial).
 
 ### Does it work on another hospital's photos?
 
@@ -191,11 +165,11 @@ The reason the fixed split looks perfect is that **its diseased photos are syste
 
 | Trained on | Kappa | Referable-DR AUC | Referable-DR sensitivity / specificity | Severe recall |
 |---|---|---|---|---|
-| APTOS only (the grader above) | **0.209** | 0.755 | **0.150** / 0.982 | 0.015 |
+| APTOS only (the grader above) | **0.312** | 0.813 | **0.233** / 0.977 | 0.000 |
 | DeepDRiD training photos only (300 other patients) | 0.693 | **0.920** | 0.778 / 0.886 | 0.515 |
-| APTOS + DeepDRiD training photos | **0.698** | 0.915 | **0.844** / 0.814 | 0.397 |
+| APTOS + DeepDRiD training photos | **0.694** | 0.912 | 0.767 / 0.873 | 0.471 |
 
-**Trained on APTOS alone, the grader does not generalise:** on photos from another hospital it calls most diseased eyes healthy, and catches only 15% of referable cases. The method itself still works there: trained on DeepDRiD photos from other patients, the same pipeline reaches a kappa of 0.69 and a referable-DR AUC of 0.92. It needs training photos from the cameras it will be used on. The Severe grade, which the APTOS model never predicts, is recognised half the time once there are 214 Severe training photos, which supports the explanation above.
+**Trained on APTOS alone, the grader does not generalise:** on photos from another hospital it calls most diseased eyes healthy and catches fewer than a quarter of referable cases. The method itself still works there: trained on DeepDRiD photos from other patients, the same pipeline reaches a kappa of 0.69 and a referable-DR AUC of 0.92, and recognises Severe half the time. It needs training photos from the cameras it will be used on; adding APTOS photos to those doesn't help further.
 
 ### Full pipeline
 
@@ -213,9 +187,9 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
 - **The sorter doesn't check framing or artifacts.** DeepDRiD's quality label also covers whether the optic disc and macula are in view and whether artifacts cover the retina, which is why tuned thresholds only reach 0.68 balanced accuracy on it.
 - **The contrast check only catches fully washed-out photos.** It cleanly separates the two pale, featureless SDAIA photos (contrast 0.02) from every doctor-graded photo (0.048 or more). Moderately hazy photos (0.07–0.10), however, overlap with sharp doctor-graded ones, so contrast alone can't reject them. The sharpness check catches those instead.
 - **The grader's backbone is frozen.** Fine-tuning ResNet18 end to end on a GPU (with augmentation) would likely improve the distinction between grades, especially Mild vs Moderate.
-- **There are too few severe cases on disk.** Only 7 of the 154 Severe photos listed in the training CSV are in the training folder (see "Why it never predicts Severe"). Training on the full set of listed photos is the most direct fix.
-- **The grader doesn't transfer across hospitals.** Trained on APTOS alone, it catches only 15% of referable cases on DeepDRiD. It needs training photos from the cameras it will be used on, and its numbers on APTOS should not be read as how it would perform elsewhere.
-- **The grader dataset is small and imbalanced.** 85% of the training photos are grade 0, while the test split has much more disease (38%). The repeated cross-validation above shows the headline numbers are stable, apart from any-DR sensitivity, and that the fixed test split is easier than the rest.
+- **Severe is still hard to recognise as its own grade.** Only 5% of the photos are Severe. The ordinal model refers most Severe eyes but grades only about 3 in 10 of them as Severe.
+- **The grader doesn't transfer across hospitals.** Trained on APTOS alone, it catches only 23% of referable cases on DeepDRiD. It needs training photos from the cameras it will be used on, and its numbers on APTOS should not be read as how it would perform elsewhere.
+- **All grader training photos come from one source.** APTOS photos were taken by Aravind Eye Hospital in India; the DeepDRiD results show how much that matters.
 
 ## Project history
 
@@ -228,13 +202,14 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
    - Thresholds were stress-tested on doctor-graded photos.
    - Added the DR grader and the full pipeline, with confidence intervals and repeated cross-validation.
    - Switched the grader to an ordinal model and traced the missing Severe grade to the training photos on disk.
+   - Retrained on all 3,662 APTOS photos instead of a 1,450-photo subset.
    - Tested the sorter and the grader on DeepDRiD, a dataset from different hospitals and cameras.
 
 ## Data
 
 **No datasets are included.**
 - The SDAIA screening images and metadata contain clinical information that can't be shared.
-- The grading experiments used 1,450 retinal photos labelled 0–4 in the format of the APTOS 2019 Blindness Detection dataset (`id_code`, `diagnosis`), provided as a course task.
+- The grader is trained on the **APTOS 2019 Blindness Detection** training set ([Kaggle](https://www.kaggle.com/competitions/aptos2019-blindness-detection), 3,662 photos from Aravind Eye Hospital, labelled 0–4), split into training, validation and test sets as in the course task. Earlier versions used a 1,450-photo subset of it.
 - External tests use **DeepDRiD** ([github.com/deepdrdoc/DeepDRiD](https://github.com/deepdrdoc/DeepDRiD), CC BY-SA 4.0): R. Liu et al., "DeepDRiD: Diabetic Retinopathy—Grading and Image Quality Estimation Challenge", *Patterns* 3(6), 100512, 2022, [doi:10.1016/j.patter.2022.100512](https://doi.org/10.1016/j.patter.2022.100512). Only summary results are included here.
 - The `examples/` folder contains three sample photos, with camera metadata removed, so the sorter can be run out of the box.
 - The ResNet18 weights ([ONNX Model Zoo](https://github.com/onnx/models), Apache-2.0) are downloaded automatically on first use and checked against a SHA-256 checksum. If the download link ever stops working, download `resnet18-v1-7.onnx` from the ONNX Model Zoo yourself and place it in `models/`.

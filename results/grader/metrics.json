@@ -1,109 +1,109 @@
 {
-  "n_images": 279,
+  "n_images": 366,
   "grade_counts": [
-    173,
-    22,
-    49,
-    12,
-    23
+    199,
+    30,
+    87,
+    17,
+    33
   ],
-  "quadratic_weighted_kappa": 0.828,
-  "accuracy": 0.785,
-  "accuracy_always_majority_grade": 0.62,
+  "quadratic_weighted_kappa": 0.831,
+  "accuracy": 0.757,
+  "accuracy_always_majority_grade": 0.544,
   "recall_per_grade": {
-    "No DR": 0.965,
-    "Mild": 0.182,
-    "Moderate": 0.653,
-    "Severe": 0.0,
-    "Proliferative": 0.696
+    "No DR": 0.97,
+    "Mild": 0.433,
+    "Moderate": 0.598,
+    "Severe": 0.235,
+    "Proliferative": 0.455
   },
   "any_dr_vs_none": {
     "auc": 0.998,
-    "sensitivity": 0.991,
-    "specificity": 0.965,
-    "positives": 106,
-    "negatives": 173
+    "sensitivity": 0.97,
+    "specificity": 0.97,
+    "positives": 167,
+    "negatives": 199
   },
   "referable_dr_grade2plus": {
-    "auc": 0.962,
-    "sensitivity": 0.917,
-    "specificity": 0.892,
-    "positives": 84,
-    "negatives": 195
+    "auc": 0.975,
+    "sensitivity": 0.891,
+    "specificity": 0.93,
+    "positives": 137,
+    "negatives": 229
   },
   "confusion_matrix": [
     [
-      167,
-      3,
+      193,
+      4,
       2,
       0,
+      0
+    ],
+    [
+      3,
+      13,
+      11,
+      2,
       1
     ],
     [
+      1,
+      8,
+      52,
+      12,
+      14
+    ],
+    [
       0,
+      1,
+      7,
       4,
-      14,
-      0,
-      4
+      5
     ],
     [
       1,
       4,
-      32,
-      0,
-      12
-    ],
-    [
-      0,
-      0,
-      5,
-      0,
-      7
-    ],
-    [
-      0,
-      2,
-      5,
-      0,
-      16
+      7,
+      6,
+      15
     ]
   ],
   "confidence_intervals_95": {
     "accuracy": [
-      0.733,
-      0.829
+      0.71,
+      0.798
     ],
     "any_dr_sensitivity": [
-      0.948,
-      0.998
+      0.932,
+      0.987
     ],
     "any_dr_specificity": [
-      0.926,
-      0.984
+      0.936,
+      0.986
     ],
     "referable_dr_sensitivity": [
-      0.838,
-      0.959
+      0.827,
+      0.933
     ],
     "referable_dr_specificity": [
-      0.841,
-      0.928
+      0.89,
+      0.957
     ],
     "quadratic_weighted_kappa": [
-      0.771,
-      0.879
+      0.785,
+      0.875
     ],
     "any_dr_auc": [
       0.995,
-      1.0
+      0.999
     ],
     "referable_dr_auc": [
-      0.938,
-      0.981
+      0.961,
+      0.987
     ]
   },
   "model": "ordinal",
-  "chosen_C": 0.03,
-  "cross_validated_kappa": 0.859,
-  "n_training_images": 1171
+  "chosen_C": 0.3,
+  "cross_validated_kappa": 0.835,
+  "n_training_images": 3296
 }

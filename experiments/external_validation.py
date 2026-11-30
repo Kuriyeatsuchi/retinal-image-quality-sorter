@@ -32,11 +32,22 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grading"))
 from features import FeatureExtractor  # noqa: E402
-from train_grader import evaluate, make_model  # noqa: E402
+from sklearn.metrics import cohen_kappa_score  # noqa: E402
+from sklearn.model_selection import StratifiedKFold, cross_val_predict  # noqa: E402
+from train_grader import C_GRID, evaluate, make_model  # noqa: E402
 
 warnings.filterwarnings("ignore", category=UserWarning)
 SPLITS = ("regular-fundus-training", "regular-fundus-validation")
-C = 0.03   # regularisation chosen for the ordinal model by cross-validation on APTOS
+
+
+def choose_c(X, y):
+    """Regularisation chosen by 5-fold cross-validated kappa on the training photos only."""
+    folds = StratifiedKFold(5, shuffle=True, random_state=0)
+    scores = {}
+    for c in C_GRID:
+        proba = cross_val_predict(make_model(c), X, y, cv=folds, method="predict_proba")
+        scores[c] = cohen_kappa_score(y, proba.argmax(1), weights="quadratic")
+    return max(scores, key=scores.get)
 
 
 def load_aptos(cache, label_paths):
@@ -101,7 +112,7 @@ def main():
     print(f"DeepDRiD training: {len(y_train)} photos, grades {np.bincount(y_train, minlength=5).tolist()}")
     print(f"DeepDRiD validation (scored): {len(y_val)} photos, "
           f"grades {np.bincount(y_val, minlength=5).tolist()}")
-    print(f"Ordinal model, C={C}\n")
+    print("Ordinal model, regularisation chosen by cross-validation on each training set\n")
 
     runs = {
         "APTOS only": (X_aptos, y_aptos),
@@ -109,9 +120,10 @@ def main():
         "APTOS + DeepDRiD training": (np.vstack([X_aptos, X_train]), np.r_[y_aptos, y_train]),
     }
     for name, (X, y) in runs.items():
-        m = evaluate(y_val, make_model(C).fit(X, y).predict_proba(X_val))
+        c = choose_c(X, y)
+        m = evaluate(y_val, make_model(c).fit(X, y).predict_proba(X_val))
         a, r = m["any_dr_vs_none"], m["referable_dr_grade2plus"]
-        print(f"{name}")
+        print(f"{name} (C={c})")
         print(f"  kappa {m['quadratic_weighted_kappa']:.3f}, accuracy {m['accuracy']:.3f}")
         print(f"  any DR:     AUC {a['auc']:.3f}, sensitivity {a['sensitivity']:.3f}, "
               f"specificity {a['specificity']:.3f}")

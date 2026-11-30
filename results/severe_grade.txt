@@ -1,3 +1,5 @@
+Run on the course's 1,450-photo subset of APTOS, before the full 3,662 photos were used.
+
 1. Grades listed in each labels CSV vs photos present on disk (counts for grades 0-4)
   train  listed  2930 [1434, 300, 808, 154, 234]   on disk  1051 [891, 36, 88, 7, 29]
   val    listed   366 [172, 40, 104, 22, 28]   on disk   120 [103, 1, 12, 0, 4]
