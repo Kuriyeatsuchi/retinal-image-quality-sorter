@@ -1,5 +1,7 @@
 # Retinal Image Quality Sorter & DR Grader
 
+[![tests](https://github.com/Kuriyeatsuchi/retinal-image-quality-sorter/actions/workflows/tests.yml/badge.svg)](https://github.com/Kuriyeatsuchi/retinal-image-quality-sorter/actions/workflows/tests.yml)
+
 A two-step screening pipeline for retinal (fundus) photos:
 
 1. **Quality check:** sort photos into **Gradeable** and **Ungradeable** so doctors only review photos they can diagnose from, and patients with a bad photo can be re-imaged on the spot.
@@ -21,6 +23,9 @@ The project started during a data-science training program at **SDAIA** (Saudi D
 | `grading/train_grader.py` | Trains and evaluates the DR severity grader |
 | `grading/ordinal.py` | The ordinal classifier the grader uses |
 | `pipeline.py` | Runs both steps on a folder: quality check, then grade |
+| `demo/app.py` | Interactive demo: upload a photo, adjust the thresholds, see the quality check and grade |
+| `trained/grader_deepdrid.json` | A ready-to-use grader trained on DeepDRiD (plain JSON, no pickle) |
+| `tests/` | Automated tests, run on every push |
 | `experiments/` | Scripts behind the results reported below |
 | `results/` | Saved outputs of those scripts |
 
@@ -38,6 +43,16 @@ ungradeable  ungradeable_too_dark.jpg  (too dark)  brightness=24.5, contrast=0.6
 ```
 
 Without `--dry-run`, copies of the photos are placed in `sorted/Gradeable/` and `sorted/Ungradeable/`.
+
+To check and grade the photos in one go, or to try it interactively:
+
+```bash
+python pipeline.py examples                 # quality check, then grade with the shared model
+pip install -r demo/requirements.txt
+streamlit run demo/app.py                    # upload a photo in the browser
+```
+
+To run the tests: `pip install -r requirements-dev.txt`, then `python -m pytest`.
 
 ---
 
@@ -174,10 +189,13 @@ The fixed split gives the same picture as cross-validation, so the headline numb
 ### Full pipeline
 
 ```bash
+python pipeline.py IMAGE_DIR --out screening.csv
 python pipeline.py IMAGE_DIR --grader results/grader/grader.joblib --out screening.csv
 ```
 
-Each photo is either flagged for **re-imaging** or given a **grade, a confidence, and a refer / don't-refer suggestion**. These suggestions are illustrative only (see the disclaimer at the top). The `grader.joblib` model file is created by `train_grader.py`. It isn't included in the repo because it's derived from the training data.
+Each photo is either flagged for **re-imaging** or given a **grade, a confidence, and a refer / don't-refer suggestion**. These suggestions are illustrative only (see the disclaimer at the top).
+
+By default it uses [`trained/grader_deepdrid.json`](trained/grader_deepdrid.json), an ordinal grader trained on all 1,600 DeepDRiD photos. It is stored as plain numbers rather than a pickle, so it is safe to download and load. Trained on 1,200 of those photos, the same model scores a kappa of 0.69 and a referable-DR AUC of 0.92 on the other 400 (see above). Like any model here, expect it to do worse on photos from other cameras. The APTOS-trained grader isn't shared, to stay on the safe side of the APTOS competition's data rules. To use it, download the APTOS data and create `grader.joblib` with `train_grader.py`.
 
 ---
 
@@ -204,6 +222,7 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
    - Switched the grader to an ordinal model and traced the missing Severe grade to the training photos on disk.
    - Retrained on all 3,662 APTOS photos instead of a 1,450-photo subset.
    - Tested the sorter and the grader on DeepDRiD, a dataset from different hospitals and cameras.
+   - Added automated tests, a shareable trained grader and an interactive demo.
 
 ## Data
 
@@ -216,4 +235,4 @@ Each photo is either flagged for **re-imaging** or given a **grade, a confidence
 
 ## License
 
-The **code** is released under the [MIT License](LICENSE). The retinal photographs in `examples/`, and the preview image built from them, come from clinical screening data and are **not** covered by the license. They're included only to demonstrate the tool and may not be reused or redistributed.
+The **code** is released under the [MIT License](LICENSE). The shared grader in `trained/` is derived from DeepDRiD and is released under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), crediting Liu et al. (see Data). The retinal photographs in `examples/`, and the preview image built from them, come from clinical screening data and are **not** covered by the license. They're included only to demonstrate the tool and may not be reused or redistributed.

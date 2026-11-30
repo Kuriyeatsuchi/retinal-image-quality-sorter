@@ -17,6 +17,8 @@ probability per grade:
     P(grade = 4) = P(> 3)
 """
 
+import json
+
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LogisticRegression
@@ -43,6 +45,44 @@ class CumulativeOrdinalClassifier(ClassifierMixin, BaseEstimator):
     def predict_proba(self, X):
         above = np.column_stack([m.predict_proba(X)[:, 1] for m in self.models_])
         above = np.minimum.accumulate(above, axis=1)   # P(> k) cannot rise with k
+        proba = np.empty((len(above), self.n_grades))
+        proba[:, 0] = 1 - above[:, 0]
+        proba[:, 1:-1] = above[:, :-1] - above[:, 1:]
+        proba[:, -1] = above[:, -1]
+        return proba
+
+    def predict(self, X):
+        return self.predict_proba(X).argmax(axis=1)
+
+    def to_json(self, path, metadata=None):
+        """Save the fitted model as plain numbers (no pickle), so it is safe to share and load."""
+        cuts = []
+        for model in self.models_:
+            scaler, logistic = model.named_steps["standardscaler"], model.named_steps["logisticregression"]
+            cuts.append({"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
+                         "coef": logistic.coef_[0].tolist(), "intercept": float(logistic.intercept_[0])})
+        with open(path, "w") as f:
+            json.dump({"type": "cumulative_ordinal", "C": self.C, "n_grades": self.n_grades,
+                       "metadata": metadata or {}, "cuts": cuts}, f)
+
+
+class JsonOrdinalModel:
+    """A CumulativeOrdinalClassifier loaded from to_json(). Prediction only."""
+
+    def __init__(self, path):
+        with open(path) as f:
+            data = json.load(f)
+        self.metadata = data.get("metadata", {})
+        self.n_grades = data["n_grades"]
+        self.classes_ = np.arange(self.n_grades)
+        self._cuts = [(np.array(c["mean"]), np.array(c["scale"]), np.array(c["coef"]), c["intercept"])
+                      for c in data["cuts"]]
+
+    def predict_proba(self, X):
+        X = np.asarray(X, dtype=np.float64)
+        above = np.column_stack([1 / (1 + np.exp(-(((X - mean) / scale) @ coef + intercept)))
+                                 for mean, scale, coef, intercept in self._cuts])
+        above = np.minimum.accumulate(above, axis=1)
         proba = np.empty((len(above), self.n_grades))
         proba[:, 0] = 1 - above[:, 0]
         proba[:, 1:-1] = above[:, :-1] - above[:, 1:]
