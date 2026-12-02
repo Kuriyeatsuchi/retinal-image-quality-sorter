@@ -7,27 +7,27 @@
     17,
     33
   ],
-  "quadratic_weighted_kappa": 0.831,
+  "quadratic_weighted_kappa": 0.816,
   "accuracy": 0.757,
   "accuracy_always_majority_grade": 0.544,
   "recall_per_grade": {
     "No DR": 0.97,
-    "Mild": 0.433,
+    "Mild": 0.5,
     "Moderate": 0.598,
     "Severe": 0.235,
-    "Proliferative": 0.455
+    "Proliferative": 0.394
   },
   "any_dr_vs_none": {
-    "auc": 0.998,
-    "sensitivity": 0.97,
+    "auc": 0.997,
+    "sensitivity": 0.976,
     "specificity": 0.97,
     "positives": 167,
     "negatives": 199
   },
   "referable_dr_grade2plus": {
-    "auc": 0.975,
+    "auc": 0.978,
     "sensitivity": 0.891,
-    "specificity": 0.93,
+    "specificity": 0.934,
     "positives": 137,
     "negatives": 229
   },
@@ -35,37 +35,37 @@
     [
       193,
       4,
-      2,
+      1,
       0,
-      0
-    ],
-    [
-      3,
-      13,
-      11,
-      2,
       1
     ],
     [
-      1,
+      2,
+      15,
       8,
+      2,
+      3
+    ],
+    [
+      1,
+      9,
       52,
-      12,
-      14
+      15,
+      10
     ],
     [
       0,
-      1,
+      0,
       7,
       4,
-      5
+      6
     ],
     [
       1,
       4,
-      7,
+      9,
       6,
-      15
+      13
     ]
   ],
   "confidence_intervals_95": {
@@ -74,8 +74,8 @@
       0.798
     ],
     "any_dr_sensitivity": [
-      0.932,
-      0.987
+      0.94,
+      0.991
     ],
     "any_dr_specificity": [
       0.936,
@@ -86,24 +86,24 @@
       0.933
     ],
     "referable_dr_specificity": [
-      0.89,
-      0.957
+      0.895,
+      0.96
     ],
     "quadratic_weighted_kappa": [
-      0.785,
-      0.875
+      0.764,
+      0.865
     ],
     "any_dr_auc": [
-      0.995,
+      0.994,
       0.999
     ],
     "referable_dr_auc": [
-      0.961,
-      0.987
+      0.964,
+      0.989
     ]
   },
   "model": "ordinal",
   "chosen_C": 0.3,
-  "cross_validated_kappa": 0.835,
+  "cross_validated_kappa": 0.839,
   "n_training_images": 3296
 }

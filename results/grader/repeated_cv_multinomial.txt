@@ -1,17 +1,17 @@
 3662 photos pooled, grade counts [1805, 370, 999, 193, 295]
-multinomial model, 3 x 5-fold cross-validation, regularisation chosen inside each training fold
+multinomial model, 3 x 5-fold cross-validation, regularisation chosen inside each training fold, near-duplicate groups kept in one fold
 
-repeat 1: kappa 0.832  any-DR AUC 0.992  referable AUC 0.975  accuracy 0.756  (C per fold: [0.01, 0.01, 0.01, 0.01, 0.01])
-repeat 2: kappa 0.837  any-DR AUC 0.992  referable AUC 0.975  accuracy 0.760  (C per fold: [0.03, 0.01, 0.01, 0.03, 0.01])
-repeat 3: kappa 0.837  any-DR AUC 0.993  referable AUC 0.975  accuracy 0.761  (C per fold: [0.01, 0.01, 0.01, 0.01, 0.01])
+repeat 1: kappa 0.833  any-DR AUC 0.992  referable AUC 0.975  accuracy 0.753  (C per fold: [0.01, 0.03, 0.01, 0.01, 0.01])
+repeat 2: kappa 0.835  any-DR AUC 0.993  referable AUC 0.974  accuracy 0.753  (C per fold: [0.01, 0.01, 0.01, 0.01, 0.01])
+repeat 3: kappa 0.833  any-DR AUC 0.993  referable AUC 0.974  accuracy 0.755  (C per fold: [0.01, 0.03, 0.01, 0.01, 0.01])
 
 Across repeats (mean, and lowest-highest):
-  kappa                      0.835   (0.832-0.837)
-  accuracy                   0.759   (0.756-0.761)
-  any_dr_auc                 0.992   (0.992-0.993)
-  referable_dr_auc           0.975   (0.975-0.975)
-  any_dr_sensitivity         0.969   (0.967-0.970)
-  any_dr_specificity         0.966   (0.964-0.969)
-  referable_dr_sensitivity   0.841   (0.837-0.843)
-  referable_dr_specificity   0.950   (0.950-0.951)
-  severe_recall              0.487   (0.472-0.513)
+  kappa                      0.834   (0.833-0.835)
+  accuracy                   0.754   (0.753-0.755)
+  any_dr_auc                 0.993   (0.992-0.993)
+  referable_dr_auc           0.974   (0.974-0.975)
+  any_dr_sensitivity         0.967   (0.967-0.967)
+  any_dr_specificity         0.961   (0.961-0.962)
+  referable_dr_sensitivity   0.848   (0.845-0.851)
+  referable_dr_specificity   0.950   (0.949-0.951)
+  severe_recall              0.449   (0.435-0.456)

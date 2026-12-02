@@ -15,6 +15,14 @@ Usage:
 
 --grader takes either the shared JSON model in trained/ or a .joblib model
 saved by grading/train_grader.py.
+
+A photo is referred when the model's probability of grade 2 or higher (the
+same quantity the referable-DR metrics use) reaches the referral threshold.
+The shared model stores a threshold and quality thresholds tuned on its own
+training data; --refer-threshold and the --min-* options override them.
+The "model score" is the model's probability for the predicted grade. It is
+not calibrated (training uses balanced class weights), so read it as a
+ranking, not as a chance.
 """
 
 import argparse
@@ -41,11 +49,28 @@ DISCLAIMER = ("RESEARCH / EDUCATION ONLY - not a medical device and not clinical
 
 
 def load_grader(path):
-    """Return (model, grade names) from a JSON model or a train_grader.py .joblib file."""
+    """
+    Return (model, grade names, settings) from a JSON model or a train_grader.py .joblib
+    file. settings may hold "referral_threshold" and "quality_thresholds".
+    """
     if path.endswith(".json"):
-        return JsonOrdinalModel(path), GRADE_NAMES
+        model = JsonOrdinalModel(path)
+        return model, GRADE_NAMES, model.metadata
     bundle = joblib.load(path)   # only load .joblib files you created yourself
-    return bundle["model"], bundle["grade_names"]
+    return bundle["model"], bundle["grade_names"], {}
+
+
+def referable_probability(proba):
+    """Probability of grade 2 or higher."""
+    return float(proba[2:].sum())
+
+
+def thresholds_from(settings, overrides):
+    """Quality thresholds: library defaults, then the model's tuned values, then overrides."""
+    values = vars(quality.Thresholds()).copy()
+    values.update(settings.get("quality_thresholds", {}))
+    values.update({k: v for k, v in overrides.items() if v is not None})
+    return quality.Thresholds(**values)
 
 
 def main():
@@ -55,12 +80,23 @@ def main():
                    help="JSON model (default: the shared DeepDRiD model) or a .joblib model "
                         "saved by grading/train_grader.py")
     p.add_argument("--out", help="Write results to this CSV")
+    p.add_argument("--refer-threshold", type=float,
+                   help="Refer when P(grade >= 2) reaches this (default: the model's tuned value, or 0.5)")
+    p.add_argument("--min-brightness", type=float)
+    p.add_argument("--max-brightness", type=float)
+    p.add_argument("--min-contrast", type=float)
+    p.add_argument("--min-diameter", type=int, dest="min_diameter_px")
+    p.add_argument("--min-sharpness", type=float)
     args = p.parse_args()
 
     print(DISCLAIMER + "\n")
-    model, grade_names = load_grader(args.grader)
+    model, grade_names, settings = load_grader(args.grader)
     extractor = FeatureExtractor()
-    thresholds = quality.Thresholds()
+    thresholds = thresholds_from(settings, {k: getattr(args, k) for k in vars(quality.Thresholds())})
+    refer_at = args.refer_threshold if args.refer_threshold is not None else \
+        settings.get("referral_threshold", 0.5)
+    print(f"Quality thresholds: {vars(thresholds)}")
+    print(f"Refer when P(grade >= 2) >= {refer_at:.2f}\n")
 
     rows = []
     for path in list_images(args.image_dir):
@@ -74,19 +110,22 @@ def main():
         if ok:
             proba = model.predict_proba(extractor(image)[None])[0]
             grade = int(proba.argmax())
+            p_refer = referable_probability(proba)
             row.update({"grade": grade, "grade_name": grade_names[grade],
-                        "confidence": round(float(proba[grade]), 3),
-                        "refer": "yes" if grade >= 2 else "no"})
+                        "model_score": round(float(proba[grade]), 3),
+                        "p_referable": round(p_refer, 3),
+                        "refer": "yes" if p_refer >= refer_at else "no"})
         else:
             row.update({"refer": "re-image"})
         rows.append(row)
 
-        summary = (f"grade {row['grade']} ({row['grade_name']}, {row['confidence']:.0%})"
+        summary = (f"grade {row['grade']} ({row['grade_name']}), P(referable) {row['p_referable']:.2f}"
+                   f" -> {'refer' if row['refer'] == 'yes' else 'no referral'}"
                    if ok else "-> re-image")
         print(f"{name:<45} {row['quality']:<32} {summary}")
 
     if args.out:
-        fields = ["file", "quality", "grade", "grade_name", "confidence", "refer"]
+        fields = ["file", "quality", "grade", "grade_name", "model_score", "p_referable", "refer"]
         with open(args.out, "w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=fields)
             writer.writeheader()

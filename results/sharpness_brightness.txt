@@ -1,0 +1,9 @@
+3662 doctor-graded APTOS photos, 1600 labelled DeepDRiD photos, blurry example: ungradeable_blurry.jpg
+
+variant         clarity AUC overall AUC  APTOS 0.5%   blurry    gap  corr. with brightness
+raw                   0.897       0.749        8.40     1.17   7.2x                   0.11
+mean_norm             0.741       0.662       16.90    13.50   1.3x                  -0.64
+sqrtmean_norm         0.823       0.706       15.30     3.98   3.8x                  -0.34
+std_norm              0.736       0.741        0.04     0.14   0.3x                  -0.17
+
+Brightness alone (green mean): clarity AUC 0.520, overall AUC 0.518

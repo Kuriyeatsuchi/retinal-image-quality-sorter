@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.join(ROOT, "grading"))
 
 import quality  # noqa: E402
 from features import FeatureExtractor  # noqa: E402
-from pipeline import DEFAULT_GRADER, DISCLAIMER, GRADE_NAMES, load_grader  # noqa: E402
+from pipeline import (DEFAULT_GRADER, DISCLAIMER, GRADE_NAMES, load_grader,  # noqa: E402
+                      referable_probability, thresholds_from)
 
 EXAMPLES = {
     "Gradeable photo": "gradeable.jpg",
@@ -31,9 +32,14 @@ EXAMPLES = {
 
 
 @st.cache_resource
-def load_models():
-    model, _ = load_grader(DEFAULT_GRADER)
-    return FeatureExtractor(), model
+def load_model():
+    model, _, settings = load_grader(DEFAULT_GRADER)
+    return model, settings
+
+
+@st.cache_resource
+def load_extractor():
+    return FeatureExtractor()
 
 
 def read_upload(upload):
@@ -67,9 +73,10 @@ def main():
 
     with st.sidebar:
         st.header("Quality thresholds")
-        st.caption("The defaults were set on two datasets. Each new camera should be "
-                   "calibrated with evaluate_sorter.py --tune.")
-        d = quality.Thresholds()
+        st.caption("Defaults are tuned for the shared model's training photos (DeepDRiD). "
+                   "Each new camera should be calibrated with evaluate_sorter.py --tune.")
+        model, settings = load_model()
+        d = thresholds_from(settings, {})
         thresholds = quality.Thresholds(
             min_brightness=st.slider("Minimum brightness", 0, 255, int(d.min_brightness)),
             max_brightness=st.slider("Maximum brightness", 0, 256, int(d.max_brightness)),
@@ -77,6 +84,9 @@ def main():
             min_diameter_px=st.slider("Minimum retina diameter (px)", 0, 2000, int(d.min_diameter_px), 50),
             min_sharpness=st.slider("Minimum sharpness", 0.0, 60.0, float(d.min_sharpness), 0.5),
         )
+        st.header("Referral")
+        refer_at = st.slider("Refer when P(grade 2 or higher) is at least", 0.0, 1.0,
+                             float(settings.get("referral_threshold", 0.5)), 0.01)
 
     source = st.radio("Photo", ["Upload a photo", *EXAMPLES], horizontal=True)
     if source == "Upload a photo":
@@ -107,11 +117,16 @@ def main():
 
     st.subheader("2. Diabetic retinopathy grade")
     with st.spinner("Loading the model (the first run downloads 45 MB of ResNet18 weights)..."):
-        extractor, model = load_models()
+        extractor = load_extractor()
     proba = model.predict_proba(extractor(image)[None])[0]
     grade = int(proba.argmax())
-    st.metric("Estimated grade", f"{grade}: {GRADE_NAMES[grade]}", f"{proba[grade]:.0%} confidence",
-              delta_color="off")
+    p_refer = referable_probability(proba)
+    left, right = st.columns(2)
+    left.metric("Most likely grade", f"{grade}: {GRADE_NAMES[grade]}")
+    right.metric("P(grade 2 or higher)", f"{p_refer:.2f}",
+                 "refer" if p_refer >= refer_at else "no referral", delta_color="off")
+    st.caption("Probabilities are model scores, not calibrated chances: the model is trained "
+               "with balanced class weights.")
     st.bar_chart({"Probability": dict(zip(GRADE_NAMES, proba.round(3)))})
     st.caption("This demo grader was trained on DeepDRiD photos (screening programmes in China; "
                "CC BY-SA 4.0). On photos from other cameras it can be much less accurate: see "

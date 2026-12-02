@@ -23,7 +23,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, cohen_kappa_score, roc_auc_score
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grading"))
 from train_grader import C_GRID, MODEL_KINDS, make_model  # noqa: E402
@@ -31,11 +31,13 @@ from train_grader import C_GRID, MODEL_KINDS, make_model  # noqa: E402
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
-def choose_c(X, y, seed, kind):
-    folds = StratifiedKFold(3, shuffle=True, random_state=seed)
+def choose_c(X, y, seed, kind, groups=None):
+    folds = StratifiedGroupKFold(3, shuffle=True, random_state=seed)
+    groups = np.arange(len(y)) if groups is None else groups
     scores = {}
     for c in C_GRID:
-        proba = cross_val_predict(make_model(c, kind), X, y, cv=folds, method="predict_proba")
+        proba = cross_val_predict(make_model(c, kind), X, y, groups=groups, cv=folds,
+                                  method="predict_proba")
         scores[c] = cohen_kappa_score(y, proba.argmax(1), weights="quadratic")
     return max(scores, key=scores.get)
 
@@ -63,6 +65,8 @@ def main():
     p.add_argument("--label-col", default="diagnosis")
     p.add_argument("--repeats", type=int, default=5)
     p.add_argument("--model", choices=MODEL_KINDS, default="ordinal")
+    p.add_argument("--groups", help="CSV (id_code, group): photos in one group stay in one fold, "
+                                    "e.g. near-duplicates from duplicates_and_shortcuts.py")
     args = p.parse_args()
 
     grades = {}
@@ -70,24 +74,33 @@ def main():
         t = pd.read_csv(path)
         grades.update(dict(zip(t[args.id_col].astype(str), t[args.label_col])))
 
-    X, y = [], []
+    X, y, ids = [], [], []
     for name in ("train", "val", "test"):
         path = os.path.join(args.cache, f"{name}.npz")
         if os.path.exists(path):
             z = np.load(path)
             X.append(z["features"])
-            y.extend(grades[str(i)] for i in z["ids"])
+            ids.extend(str(i) for i in z["ids"])
+    y = [grades[i] for i in ids]
     X, y = np.vstack(X), np.array(y)
+    if args.groups:
+        g = pd.read_csv(args.groups)
+        cluster = dict(zip(g["id_code"].astype(str), g["group"]))
+        groups = np.array([cluster.get(i, i) for i in ids]).astype(str)
+    else:
+        groups = np.arange(len(y)).astype(str)
     print(f"{len(y)} photos pooled, grade counts {np.bincount(y, minlength=5).tolist()}")
     print(f"{args.model} model, {args.repeats} x 5-fold cross-validation, "
-          f"regularisation chosen inside each training fold\n")
+          f"regularisation chosen inside each training fold"
+          + (", near-duplicate groups kept in one fold" if args.groups else "") + "\n")
 
     runs = []
     for repeat in range(args.repeats):
         proba = np.zeros((len(y), 5))
         chosen = []
-        for train, test in StratifiedKFold(5, shuffle=True, random_state=repeat).split(X, y):
-            c = choose_c(X[train], y[train], seed=repeat, kind=args.model)
+        folds = StratifiedGroupKFold(5, shuffle=True, random_state=repeat)
+        for train, test in folds.split(X, y, groups):
+            c = choose_c(X[train], y[train], seed=repeat, kind=args.model, groups=groups[train])
             chosen.append(c)
             proba[test] = make_model(c, args.model).fit(X[train], y[train]).predict_proba(X[test])
         m = metrics(y, proba)

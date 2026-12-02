@@ -88,7 +88,7 @@ python sort_images.py INPUT_DIR [--output DIR] [--report results.csv] [--dry-run
 
 ### Results
 
-**SDAIA sample (51 photos, 35 unique).** The sorter marks 29 as gradeable and 22 as ungradeable: 13 too dark, 7 blurry and 2 washed out. These are exactly the same decisions as the original v2 rule, but now each rejection comes with a reason based on the photo itself, not its file size. Blurry photos that aren't too dark score at most 1.4 for sharpness; gradeable photos score at least 51.
+**SDAIA sample (51 files, 35 unique photos).** Counting each photo once, the sorter marks 16 as gradeable and 19 as ungradeable: 10 too dark, 7 blurry and 2 washed out. (Counting the duplicate files too, as earlier versions of this README did, gives 29 and 22.) These are exactly the same decisions as the original v2 rule, but now each rejection comes with a reason based on the photo itself, not its file size. Blurry photos that aren't too dark score at most 1.4 for sharpness; gradeable photos score at least 51.
 
 **Decisions should depend on the photo, not the file** ([`experiments/robustness_check.py`](experiments/robustness_check.py), [output](results/robustness_check.txt)). I re-saved each of the 35 unique photos twice: as a low-quality JPEG (quality 60, shrunk to at most 2,000 px wide, never enlarged) and as a quality-100 JPEG:
 
@@ -121,21 +121,46 @@ The SDAIA photos with gradability labels aren't available to me, so the sorter w
 | Clarity: lesions identifiable (1,445) vs only main vessels (155) | defaults | 0.994 | **0.071** | 0.532 |
 | | tuned (cross-validated) | 0.841 | 0.768 | **0.804** |
 
-**The default thresholds don't transfer to these cameras.** They reject almost nothing, because they were set so that none of the 1,450 APTOS photos would be rejected. DeepDRiD's photos score far above the default sharpness threshold (median 44, against 3.5), so even its unclear photos pass. Sharpness itself carries real signal: it separates clear from unclear photos with an AUC of 0.90. Tuned on DeepDRiD, the thresholds become a minimum sharpness of 25 and a minimum brightness of 60, and the sorter rejects about three quarters of the unclear photos.
+**The default thresholds don't transfer to these cameras.** They reject almost nothing, because they were set so that none of the 1,450 APTOS photos would be rejected. DeepDRiD's photos score far above the default sharpness threshold (median 44, against 3.5), so even its unclear photos pass. Sharpness itself carries real signal: it separates clear from unclear photos with an AUC of 0.90. Tuned on DeepDRiD, the thresholds become a minimum sharpness of 25 and a minimum brightness of 60, and the sorter rejects about three quarters of the unclear photos. The shared grader (see "Full pipeline") uses these DeepDRiD-tuned thresholds, so its quality check matches its training photos.
 
 Matching DeepDRiD's overall-quality label is harder (0.68 balanced accuracy), because that label also covers artifacts and whether the optic disc and macula are in the frame, which the sorter doesn't measure. **The practical takeaway: run `evaluate_sorter.py --tune` on a labelled sample from each new camera before relying on the sorter.**
+
+### Should sharpness be divided by brightness?
+
+The sharpness score is a variance, so dimming a photo by a factor k lowers its score by k². In principle a dim but sharp photo could be rejected as blurry. [`experiments/sharpness_brightness.py`](experiments/sharpness_brightness.py) tests whether correcting for that helps on real photos ([output](results/sharpness_brightness.txt)):
+
+| Sharpness score | Separates clear from unclear DeepDRiD photos (AUC) | Gap between doctor-graded APTOS photos and the blurry example | Correlation with brightness |
+|---|---|---|---|
+| **Current (no correction)** | **0.897** | **7.2×** | 0.11 |
+| Divided by brightness² | 0.741 | 1.3× | −0.64 |
+| Divided by brightness | 0.823 | 3.8× | −0.34 |
+| Divided by contrast | 0.736 | none (they overlap) | −0.17 |
+
+**No correction works better.** Across 5,262 real photos the current score barely depends on brightness (correlation 0.11): dim photos aren't just darker copies of bright ones, they are also noisier, and dividing by brightness turns that noise into "sharpness" (correlation −0.64). The current score is kept, and very dim photos are caught by the brightness check.
 
 ---
 
 ## Step 2: Disease grading
 
+### Results at a glance
+
+The most honest number is how the grader does on photos from a hospital it never saw. On those it does poorly unless it is trained on that hospital's photos:
+
+| Test | Kappa | Referable-DR AUC | Referable-DR sensitivity / specificity |
+|---|---|---|---|
+| **Another hospital** (DeepDRiD), trained on APTOS only | **0.229** | 0.779 | **0.139** / 0.982 |
+| Another hospital, trained on 300 of its other patients | 0.650 | 0.922 | 0.756 / 0.877 |
+| Same source (APTOS), cross-validated | 0.826 | 0.973 | 0.896 / 0.923 |
+
+The APTOS numbers overstate what the model learned: on APTOS, which camera took a photo already predicts most of the answer (see "The camera shortcut in APTOS" below). Each row is explained in the sections that follow.
+
 ### Approach
 
 The grader uses **transfer learning with a frozen backbone**:
-1. Each photo is cropped to the retina, padded to a square and resized to 320 px.
+1. The retina is located with the same circle detection as the quality check, cropped to its bounding square, and everything outside the circle (timestamps, labels, camera borders) is blacked out. The crop is resized to 320 px.
 2. The photo and its mirror image are passed through **ResNet18 pretrained on ImageNet** (ONNX Model Zoo weights, run with OpenCV, so no deep-learning framework is needed).
 3. The 512 features from the final pooling layer go to an **ordinal classifier** ([`grading/ordinal.py`](grading/ordinal.py)): four logistic regressions with balanced class weights, each answering "is the grade higher than k?" ([Frank & Hall, 2001](https://doi.org/10.1007/3-540-44795-4_13)). It uses the fact that the grades are ordered. `--model multinomial` trains a plain multinomial logistic regression instead (see the comparison below).
-4. Its regularisation strength is chosen by **5-fold cross-validation** on the 3,296 training and validation photos. The 366 test photos are used only once, for the numbers below.
+4. Its regularisation strength is chosen by **5-fold cross-validation** on the 3,296 training and validation photos. The 366 test photos are used only once.
 
 ```bash
 python grading/train_grader.py \
@@ -144,49 +169,65 @@ python grading/train_grader.py \
     --test-csv test.csv   --test-dir test_images
 ```
 
-### Test results (366 photos)
+### The camera shortcut in APTOS
 
-The data is the full APTOS 2019 training set (3,662 photos), split into 2,930 training, 366 validation and 366 test photos. The ranges in brackets are 95% confidence intervals: Wilson intervals for sensitivity, specificity and accuracy, and bootstrap intervals for AUC and kappa.
+APTOS photos come from several cameras, and some cameras were used almost only for healthy eyes. [`experiments/duplicates_and_shortcuts.py`](experiments/duplicates_and_shortcuts.py) measures how much that matters ([output](results/duplicates_and_shortcuts.txt)):
+
+| Image resolution | Photos | Healthy |
+|---|---|---|
+| 1050 × 1050 | 974 | 93% |
+| 2048 × 1536 | 351 | **100%** |
+| 819 × 614 | 287 | 97% |
+| 2416 × 1736 | 638 | 5% |
+| 3216 × 2136 | 410 | **0%** |
+
+**A model that sees only the image width, height and retina diameter, and none of the retina itself, reaches an any-DR AUC of 0.966 and a referable-DR AUC of 0.911** (kappa 0.60). So on APTOS, most of the gap between healthy and diseased eyes can be guessed from the camera. The image model does better in the same comparison (any-DR AUC 0.992, referable 0.971), and it still finds disease within a single resolution, where the camera gives nothing away, but with lower AUCs: 0.85–0.98 for any DR and 0.83–0.96 for referable DR. That, and the failure on another hospital's photos, is why the APTOS numbers below should be read as an upper bound.
+
+The same script looks for **near-duplicate photos**: pairs whose perceptual hashes differ in at most 2 of 64 bits *and* whose grader features are almost identical (cosine similarity ≥ 0.99). It finds 148 pairs in 131 groups, covering 270 photos. 43 of those pairs have **different grades**, which is label noise, and 51 pairs straddle the fixed train / validation / test split. All cross-validation below keeps each group in one fold.
+
+### Test results on APTOS (366 photos)
+
+The data is the full APTOS 2019 training set (3,662 photos), split into 2,930 training, 366 validation and 366 test photos as in the course task. The ranges in brackets are 95% confidence intervals: Wilson intervals for sensitivity, specificity and accuracy, and bootstrap intervals for AUC and kappa.
 
 | Metric | Result |
 |---|---|
-| **Any DR vs none** | AUC **0.998** (0.995–0.999), sensitivity **0.970** (0.932–0.987), specificity **0.970** (0.936–0.986) |
-| **Referable DR** (grade 2 or higher) | AUC **0.975** (0.961–0.987), sensitivity **0.891** (0.827–0.933), specificity 0.930 (0.890–0.957) |
-| 5-grade agreement (quadratic weighted kappa) | **0.831** (0.785–0.875) |
+| **Any DR vs none** | AUC 0.997 (0.994–0.999), sensitivity 0.976 (0.940–0.991), specificity 0.970 (0.936–0.986) |
+| **Referable DR** (grade 2 or higher) | AUC 0.978 (0.964–0.989), sensitivity 0.891 (0.827–0.933), specificity 0.934 (0.895–0.960) |
+| 5-grade agreement (quadratic weighted kappa) | 0.816 (0.764–0.865) |
 | 5-grade accuracy | 0.757 (0.710–0.798); always guessing "no DR" would score 0.544 |
 
 ![Confusion matrix](results/grader/confusion_matrix.png)
 
-The model reliably separates healthy from diseased eyes and refers about 9 in 10 referable cases. Telling the disease grades apart is harder: Moderate is often called Severe or Proliferative, and only 4 of the 17 Severe photos are graded Severe, although 16 of them are referred. Full metrics are in [`results/grader/metrics.json`](results/grader/metrics.json).
+Telling the disease grades apart is the hard part: Moderate is often called Severe or Proliferative, and only 4 of the 17 Severe photos are graded Severe, although all 17 are referred. Full metrics are in [`results/grader/metrics.json`](results/grader/metrics.json).
 
-### Does the split matter?
+### Ordinal or multinomial?
 
-[`experiments/repeated_cv.py`](experiments/repeated_cv.py) pools all 3,662 photos and runs 3 repeats of 5-fold cross-validation, with the regularisation chosen inside each training fold, so every photo is tested by a model that never saw it ([ordinal](results/grader/repeated_cv.txt), [multinomial](results/grader/repeated_cv_multinomial.txt)):
+[`experiments/repeated_cv.py`](experiments/repeated_cv.py) pools all 3,662 photos and runs 3 repeats of 5-fold cross-validation, with the regularisation chosen inside each training fold and near-duplicate groups kept together ([ordinal](results/grader/repeated_cv.txt), [multinomial](results/grader/repeated_cv_multinomial.txt)):
 
-| Metric | Fixed test split | Repeated cross-validation, ordinal | Repeated cross-validation, multinomial |
+| Metric | Fixed test split | Cross-validated, ordinal | Cross-validated, multinomial |
 |---|---|---|---|
-| Kappa | 0.831 | 0.829 (0.826–0.832) | **0.835** (0.832–0.837) |
-| Any-DR AUC | 0.998 | 0.993 (0.993–0.994) | 0.992 (0.992–0.993) |
-| Any-DR sensitivity / specificity | 0.970 / 0.970 | 0.962 / 0.975 | 0.969 / 0.966 |
-| Referable-DR AUC | 0.975 | 0.973 (0.972–0.975) | 0.975 (0.975–0.975) |
-| Referable-DR sensitivity / specificity | 0.891 / 0.930 | **0.897** / 0.930 | 0.841 / **0.950** |
-| Severe recall | 0.235 | 0.292 | **0.487** |
+| Kappa | 0.816 | 0.826 | **0.834** |
+| Any-DR AUC | 0.997 | 0.994 | 0.993 |
+| Any-DR sensitivity / specificity | 0.976 / 0.970 | 0.957 / 0.975 | 0.967 / 0.961 |
+| Referable-DR AUC | 0.978 | 0.973 | 0.974 |
+| Referable-DR sensitivity / specificity | 0.891 / 0.934 | **0.896** / 0.923 | 0.848 / **0.950** |
+| Severe recall | 0.235 | 0.207 | **0.449** |
 
-The fixed split gives the same picture as cross-validation, so the headline numbers aren't an accident of the split. The two classifiers rank photos equally well (same AUCs); they differ in where they draw the lines. **The ordinal model refers more diseased eyes (0.90 vs 0.84 sensitivity) at the cost of more false referrals; the multinomial model recognises Severe as its own grade more often.** For screening, missing a referable eye is the worse error, so the ordinal model is the default.
+The fixed split agrees with cross-validation. The two classifiers rank photos equally well (same AUCs) and differ in where they draw the lines: **the ordinal model refers more diseased eyes, at the cost of more false referrals; the multinomial model names Severe more often.** For screening, missing a referable eye is the worse error, so the ordinal model is the default.
 
-**History: why earlier versions never predicted Severe.** Earlier versions of this project trained on a 1,450-photo subset of these labels that came with a course task. [`experiments/severe_grade.py`](experiments/severe_grade.py) showed that the subset was far from random: only 7 of the 154 Severe training photos were in it, and 85% of its photos were grade 0 ([output](results/severe_grade.txt)). No model can learn a grade from 7 examples. With all 3,662 photos, Severe recall rises from 0 to 0.29 (ordinal) or 0.49 (multinomial).
+**History: why earlier versions never predicted Severe.** Earlier versions trained on a 1,450-photo subset of these labels that came with a course task. [`experiments/severe_grade.py`](experiments/severe_grade.py) showed that the subset was far from random: only 7 of the 154 Severe training photos were in it, and 85% of its photos were grade 0 ([output](results/severe_grade.txt)). With all 3,662 photos, Severe recall rises from 0 to 0.21 (ordinal) or 0.45 (multinomial).
 
 ### Does it work on another hospital's photos?
 
-[`experiments/external_validation.py`](experiments/external_validation.py) tests the grader on the 400 DeepDRiD validation photos (100 patients, graded per eye by DeepDRiD's ophthalmologists), which come from different hospitals, cameras and patients than APTOS ([output](results/external_validation.txt)):
+[`experiments/external_validation.py`](experiments/external_validation.py) tests the grader on the 400 DeepDRiD validation photos (100 patients, graded per eye by DeepDRiD's ophthalmologists), which come from different hospitals, cameras and patients than APTOS. Regularisation is chosen by cross-validation that keeps each DeepDRiD patient, and each APTOS near-duplicate group, in one fold ([output](results/external_validation.txt)):
 
 | Trained on | Kappa | Referable-DR AUC | Referable-DR sensitivity / specificity | Severe recall |
 |---|---|---|---|---|
-| APTOS only (the grader above) | **0.312** | 0.813 | **0.233** / 0.977 | 0.000 |
-| DeepDRiD training photos only (300 other patients) | 0.693 | **0.920** | 0.778 / 0.886 | 0.515 |
-| APTOS + DeepDRiD training photos | **0.694** | 0.912 | 0.767 / 0.873 | 0.471 |
+| APTOS only | **0.229** | 0.779 | **0.139** / 0.982 | 0.044 |
+| DeepDRiD training photos only (300 other patients) | 0.650 | **0.922** | 0.756 / 0.877 | 0.353 |
+| APTOS + DeepDRiD training photos | 0.650 | 0.899 | 0.733 / 0.855 | 0.412 |
 
-**Trained on APTOS alone, the grader does not generalise:** on photos from another hospital it calls most diseased eyes healthy and catches fewer than a quarter of referable cases. The method itself still works there: trained on DeepDRiD photos from other patients, the same pipeline reaches a kappa of 0.69 and a referable-DR AUC of 0.92, and recognises Severe half the time. It needs training photos from the cameras it will be used on; adding APTOS photos to those doesn't help further.
+**Trained on APTOS alone, the grader does not generalise:** on photos from another hospital it calls most diseased eyes healthy and catches only 14% of referable cases. The method itself works there: trained on DeepDRiD photos from other patients, the same pipeline reaches a kappa of 0.65 and a referable-DR AUC of 0.92. It needs training photos from the cameras it will be used on, and adding APTOS photos to those doesn't help, which fits APTOS teaching partly camera-specific cues.
 
 ### Full pipeline
 
@@ -195,9 +236,13 @@ python pipeline.py IMAGE_DIR --out screening.csv
 python pipeline.py IMAGE_DIR --grader results/grader/grader.joblib --out screening.csv
 ```
 
-Each photo is either flagged for **re-imaging** or given a **grade, a confidence, and a refer / don't-refer suggestion**. These suggestions are illustrative only (see the disclaimer at the top).
+Each photo is either flagged for **re-imaging** or given a grade, **P(referable)** (the model's probability of grade 2 or higher) and a refer / don't-refer suggestion. A photo is referred when P(referable) reaches the referral threshold, the same quantity the referable-DR metrics above are computed from. The "model score" column is the probability of the predicted grade; it is not calibrated (training uses balanced class weights), so read it as a ranking, not a chance. These suggestions are illustrative only (see the disclaimer at the top).
 
-By default it uses [`trained/grader_deepdrid.json`](trained/grader_deepdrid.json), an ordinal grader trained on all 1,600 DeepDRiD photos. It is stored as plain numbers rather than a pickle, so it is safe to download and load. Trained on 1,200 of those photos, the same model scores a kappa of 0.69 and a referable-DR AUC of 0.92 on the other 400 (see above). Like any model here, expect it to do worse on photos from other cameras. The APTOS-trained grader isn't shared, to stay on the safe side of the APTOS competition's data rules. To use it, download the APTOS data and create `grader.joblib` with `train_grader.py`.
+By default it uses [`trained/grader_deepdrid.json`](trained/grader_deepdrid.json), an ordinal grader trained on all 1,600 DeepDRiD photos. It is stored as plain numbers rather than a pickle, so it is safe to download and load, and it carries settings tuned on the same photos:
+- **Referral threshold 0.26**: the P(referable) at which patient-grouped cross-validation on DeepDRiD refers 90% of referable eyes (specificity 0.72).
+- **Quality thresholds** tuned on DeepDRiD's clarity labels (minimum brightness 60, minimum sharpness 25), so the quality check matches the photos the grader expects.
+
+`--refer-threshold` and the `--min-*` options override them. Trained on 1,200 of those photos, the same model scores a kappa of 0.65 and a referable-DR AUC of 0.92 on the other 400. Expect it to do worse on photos from other cameras. The APTOS-trained grader isn't shared, to stay on the safe side of the APTOS competition's data rules; to use it, download the APTOS data and create `grader.joblib` with `train_grader.py`.
 
 ---
 
@@ -206,10 +251,12 @@ By default it uses [`trained/grader_deepdrid.json`](trained/grader_deepdrid.json
 - **The sorter's default thresholds are camera-specific.** They were set on the SDAIA sample and the APTOS photos, and on DeepDRiD they reject almost no poor photos until they are re-tuned. Each new camera needs a labelled sample and `evaluate_sorter.py --tune`. The SDAIA metadata includes clinician gradability labels for 1,332 photos; testing on those photos would still be the most relevant check for Saudi clinics.
 - **The sorter doesn't check framing or artifacts.** DeepDRiD's quality label also covers whether the optic disc and macula are in view and whether artifacts cover the retina, which is why tuned thresholds only reach 0.68 balanced accuracy on it.
 - **The contrast check only catches fully washed-out photos.** It cleanly separates the two pale, featureless SDAIA photos (contrast 0.02) from every doctor-graded photo (0.048 or more). Moderately hazy photos (0.07–0.10), however, overlap with sharp doctor-graded ones, so contrast alone can't reject them. The sharpness check catches those instead.
-- **The grader's backbone is frozen.** Fine-tuning ResNet18 end to end on a GPU (with augmentation) would likely improve the distinction between grades, especially Mild vs Moderate.
-- **Severe is still hard to recognise as its own grade.** Only 5% of the photos are Severe. The ordinal model refers most Severe eyes but grades only about 3 in 10 of them as Severe.
-- **The grader doesn't transfer across hospitals.** Trained on APTOS alone, it catches only 23% of referable cases on DeepDRiD. It needs training photos from the cameras it will be used on, and its numbers on APTOS should not be read as how it would perform elsewhere.
-- **All grader training photos come from one source.** APTOS photos were taken by Aravind Eye Hospital in India; the DeepDRiD results show how much that matters.
+- **APTOS lets the camera stand in for the disease.** Image resolution alone predicts referable DR with an AUC of 0.91 there, so the APTOS results are an upper bound. Within one camera the image model still finds disease, but less reliably.
+- **The grader doesn't transfer across hospitals.** Trained on APTOS alone, it catches only 14% of referable cases on DeepDRiD. It needs training photos from the cameras it will be used on.
+- **The grader's backbone is frozen, at 320 px.** At that resolution the smallest lesions (microaneurysms) are hard to see, which fits the low Mild recall. Fine-tuning a network end to end at higher resolution, or using features from a model pretrained on retinal photos, would likely help both this and the transfer problem.
+- **Severe is still hard to recognise as its own grade.** Only 5% of the photos are Severe. The ordinal model refers every Severe test eye but grades only about 2 in 10 of them as Severe.
+- **The labels are noisy.** 43 of the 148 near-duplicate pairs in APTOS have different grades.
+- **The sharpness score depends on exposure in principle.** Dimming a photo lowers its score, but on real photos dividing by brightness made blur detection worse, so the score is left as is (see Step 1). Very dim photos are caught by the brightness check instead.
 
 ## Project history
 
@@ -225,6 +272,7 @@ By default it uses [`trained/grader_deepdrid.json`](trained/grader_deepdrid.json
    - Retrained on all 3,662 APTOS photos instead of a 1,450-photo subset.
    - Tested the sorter and the grader on DeepDRiD, a dataset from different hospitals and cameras.
    - Added automated tests, a shareable trained grader and an interactive demo.
+   - Measured the camera shortcut and near-duplicates in APTOS, made the grader use the quality check's retina crop, referred by P(referable) with a tuned threshold, and kept patients and near-duplicates in one fold everywhere.
 
 ## Data
 

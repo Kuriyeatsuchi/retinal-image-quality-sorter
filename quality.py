@@ -22,6 +22,10 @@ sharpness    Variance of the Laplacian of the green channel (x1000 for
              so the score reflects structures at the scale of blood vessels
              rather than how the file was saved. The green channel is used
              because vessels have the most contrast there.
+             Scaling one photo's brightness by k scales this score by k
+             squared, but dividing by brightness made blur detection worse on
+             real photos, because dim photos are noisier, not just darker
+             (see experiments/sharpness_brightness.py).
 """
 
 from dataclasses import dataclass, asdict
@@ -91,6 +95,28 @@ def find_retina(image_bgr, work_size=1024):
     return cx / scale, cy / scale, r / scale
 
 
+def retina_square(image, cx, cy, r, mask_outside=False):
+    """
+    The retina's bounding square, padded with black where the photo is cut off.
+
+    Works for colour or single-channel images. With mask_outside, everything
+    outside the retina circle (text, timestamps, camera borders) is blacked out.
+    Returns (square, inside), where inside marks the pixels that came from the photo.
+    """
+    h, w = image.shape[:2]
+    side = max(1, int(round(2 * r)))
+    x0, y0 = int(round(cx - r)), int(round(cy - r))
+    square = np.zeros((side, side) + image.shape[2:], image.dtype)
+    inside = np.zeros((side, side), np.uint8)
+    sx0, sy0 = max(0, x0), max(0, y0)
+    sx1, sy1 = min(w, x0 + side), min(h, y0 + side)
+    square[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = image[sy0:sy1, sx0:sx1]
+    inside[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = 255
+    if mask_outside:
+        square[~circle_mask((side, side), side / 2, side / 2, side / 2)] = 0
+    return square, inside
+
+
 def circle_mask(shape, cx, cy, r):
     mask = np.zeros(shape[:2], np.uint8)
     cv2.circle(mask, (int(round(cx)), int(round(cy))), int(round(r)), 255, -1)
@@ -128,16 +154,7 @@ def measure(image_bgr):
 
 
 def _sharpness(green, cx, cy, r):
-    h, w = green.shape
-    side = max(1, int(round(2 * r)))
-    x0, y0 = int(round(cx - r)), int(round(cy - r))
-    canvas = np.zeros((side, side), np.uint8)
-    inside = np.zeros((side, side), np.uint8)
-    sx0, sy0 = max(0, x0), max(0, y0)
-    sx1, sy1 = min(w, x0 + side), min(h, y0 + side)
-    canvas[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = green[sy0:sy1, sx0:sx1]
-    inside[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = 255
-
+    canvas, inside = retina_square(green, cx, cy, r)
     n = SHARPNESS_SIZE
     g = cv2.resize(canvas, (n, n), interpolation=cv2.INTER_AREA).astype(np.float32)
     g = cv2.GaussianBlur(g, (0, 0), SHARPNESS_BLUR_SIGMA)

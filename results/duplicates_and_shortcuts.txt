@@ -1,0 +1,32 @@
+1. Near-duplicates (perceptual hash within 2 bits and feature cosine >= 0.99)
+   148 pairs in 131 clusters, covering 270 of 3662 photos
+   pairs with different grades: 43
+   pairs split across train / validation / test: 51
+   clusters saved to aptos_groups.csv
+
+2. Can the camera alone predict the grade? (3 x 5-fold cross-validation, near-duplicates kept together)
+   mean grade by image resolution (resolutions with 40+ photos):
+     1050x1050   974 photos   mean grade 0.16   healthy 93%
+     2416x1736   638 photos   mean grade 1.88   healthy 5%
+     2588x1958   533 photos   mean grade 1.31   healthy 43%
+     3216x2136   410 photos   mean grade 2.31   healthy 0%
+     2048x1536   351 photos   mean grade 0.00   healthy 100%
+     819x614     287 photos   mean grade 0.03   healthy 97%
+     3388x2588   141 photos   mean grade 2.39   healthy 0%
+     1504x1000    92 photos   mean grade 2.47   healthy 0%
+     1844x1226    61 photos   mean grade 2.43   healthy 0%
+     4288x2848    52 photos   mean grade 2.46   healthy 0%
+     640x480      42 photos   mean grade 2.31   healthy 0%
+
+   model                                     kappa  any-DR AUC  referable AUC
+   camera only (width, height, diameter)     0.599       0.966          0.911
+   image model (ordinal grader)              0.831       0.992          0.971
+
+   Image model within single resolutions (where the camera gives nothing away;
+   resolutions with at least 20 photos on each side of the cut):
+     any DR        1050x1050   974 photos   AUC 0.942
+     any DR        2416x1736   638 photos   AUC 0.850
+     any DR        2588x1958   533 photos   AUC 0.982
+     referable DR  1050x1050   974 photos   AUC 0.959
+     referable DR  2416x1736   638 photos   AUC 0.827
+     referable DR  2588x1958   533 photos   AUC 0.962

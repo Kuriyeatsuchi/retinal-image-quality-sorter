@@ -3,21 +3,21 @@ DeepDRiD training: 1200 photos, grades [540, 140, 234, 214, 72]
 DeepDRiD validation (scored): 400 photos, grades [174, 46, 92, 68, 20]
 Ordinal model, regularisation chosen by cross-validation on each training set
 
-APTOS only (C=0.1)
-  kappa 0.312, accuracy 0.443
-  any DR:     AUC 0.746, sensitivity 0.221, specificity 0.954
-  referable:  AUC 0.813, sensitivity 0.233, specificity 0.977
-  recall per grade: {'No DR': 0.954, 'Mild': 0.0, 'Moderate': 0.065, 'Severe': 0.0, 'Proliferative': 0.25}
+APTOS only (C=0.3)
+  kappa 0.229, accuracy 0.445
+  any DR:     AUC 0.695, sensitivity 0.177, specificity 0.966
+  referable:  AUC 0.779, sensitivity 0.139, specificity 0.982
+  recall per grade: {'No DR': 0.966, 'Mild': 0.0, 'Moderate': 0.022, 'Severe': 0.044, 'Proliferative': 0.25}
 
-DeepDRiD training only (C=0.03)
-  kappa 0.693, accuracy 0.593
-  any DR:     AUC 0.889, sensitivity 0.739, specificity 0.851
-  referable:  AUC 0.920, sensitivity 0.778, specificity 0.886
-  recall per grade: {'No DR': 0.851, 'Mild': 0.217, 'Moderate': 0.37, 'Severe': 0.515, 'Proliferative': 0.5}
+DeepDRiD training only (C=0.01)
+  kappa 0.650, accuracy 0.575
+  any DR:     AUC 0.894, sensitivity 0.699, specificity 0.862
+  referable:  AUC 0.922, sensitivity 0.756, specificity 0.877
+  recall per grade: {'No DR': 0.862, 'Mild': 0.174, 'Moderate': 0.38, 'Severe': 0.353, 'Proliferative': 0.65}
 
 APTOS + DeepDRiD training (C=0.1)
-  kappa 0.694, accuracy 0.552
-  any DR:     AUC 0.886, sensitivity 0.743, specificity 0.833
-  referable:  AUC 0.912, sensitivity 0.767, specificity 0.873
-  recall per grade: {'No DR': 0.833, 'Mild': 0.196, 'Moderate': 0.293, 'Severe': 0.471, 'Proliferative': 0.4}
+  kappa 0.650, accuracy 0.532
+  any DR:     AUC 0.875, sensitivity 0.739, specificity 0.822
+  referable:  AUC 0.899, sensitivity 0.733, specificity 0.855
+  recall per grade: {'No DR': 0.822, 'Mild': 0.217, 'Moderate': 0.261, 'Severe': 0.412, 'Proliferative': 0.4}
 
