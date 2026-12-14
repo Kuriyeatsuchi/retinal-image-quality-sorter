@@ -52,3 +52,35 @@ def test_shared_model_file_loads():
     model = JsonOrdinalModel(path)
     proba = model.predict_proba(np.zeros((2, 512)))
     assert proba.shape == (2, 5) and np.allclose(proba.sum(axis=1), 1)
+
+
+def _drop_grade(grade):
+    X, y = ordered_data()
+    keep = y != grade
+    return X[keep], y[keep]
+
+
+def test_missing_top_grade_does_not_crash():
+    X, y = _drop_grade(4)
+    proba = CumulativeOrdinalClassifier(C=1.0).fit(X, y).predict_proba(X)
+    assert proba.shape == (len(y), 5)
+    assert np.allclose(proba.sum(axis=1), 1)
+    assert np.all(proba[:, 4] == 0)
+
+
+def test_missing_bottom_grade_does_not_crash():
+    X, y = _drop_grade(0)
+    proba = CumulativeOrdinalClassifier(C=1.0).fit(X, y).predict_proba(X)
+    assert proba.shape == (len(y), 5)
+    assert np.allclose(proba.sum(axis=1), 1)
+    assert np.all(proba[:, 0] == 0)
+
+
+def test_json_round_trip_with_a_missing_grade(tmp_path):
+    from ordinal import JsonOrdinalModel
+    X, y = _drop_grade(4)
+    model = CumulativeOrdinalClassifier(C=1.0).fit(X, y)
+    path = tmp_path / "model.json"
+    model.to_json(str(path))
+    loaded = JsonOrdinalModel(str(path))
+    assert np.allclose(loaded.predict_proba(X), model.predict_proba(X))

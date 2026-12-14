@@ -26,6 +26,16 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 
+def _grade_probabilities(above):
+    """Turn P(grade > k) for k = 0..n-2 into one probability per grade."""
+    above = np.minimum.accumulate(above, axis=1)   # P(> k) cannot rise with k
+    proba = np.empty((len(above), above.shape[1] + 1))
+    proba[:, 0] = 1 - above[:, 0]
+    proba[:, 1:-1] = above[:, :-1] - above[:, 1:]
+    proba[:, -1] = above[:, -1]
+    return proba
+
+
 class CumulativeOrdinalClassifier(ClassifierMixin, BaseEstimator):
     def __init__(self, C=0.1, n_grades=5):
         self.C = C
@@ -38,18 +48,24 @@ class CumulativeOrdinalClassifier(ClassifierMixin, BaseEstimator):
     def fit(self, X, y):
         y = np.asarray(y)
         self.classes_ = np.arange(self.n_grades)
-        self.models_ = [self._binary_model().fit(X, (y > k).astype(int))
-                        for k in range(self.n_grades - 1)]
+        # A cut point needs examples on both sides. If the training data has no
+        # photo above (or none at or below) grade k, the answer to "is the grade
+        # higher than k?" is the same for everyone, so it is stored as a constant
+        # instead of fitting a model that cannot be trained.
+        self.models_ = []
+        for k in range(self.n_grades - 1):
+            above = (y > k).astype(int)
+            if above.min() == above.max():
+                self.models_.append(float(above[0]))
+            else:
+                self.models_.append(self._binary_model().fit(X, above))
         return self
 
     def predict_proba(self, X):
-        above = np.column_stack([m.predict_proba(X)[:, 1] for m in self.models_])
-        above = np.minimum.accumulate(above, axis=1)   # P(> k) cannot rise with k
-        proba = np.empty((len(above), self.n_grades))
-        proba[:, 0] = 1 - above[:, 0]
-        proba[:, 1:-1] = above[:, :-1] - above[:, 1:]
-        proba[:, -1] = above[:, -1]
-        return proba
+        above = np.column_stack([
+            np.full(len(X), m) if isinstance(m, float) else m.predict_proba(X)[:, 1]
+            for m in self.models_])
+        return _grade_probabilities(above)
 
     def predict(self, X):
         return self.predict_proba(X).argmax(axis=1)
@@ -58,6 +74,9 @@ class CumulativeOrdinalClassifier(ClassifierMixin, BaseEstimator):
         """Save the fitted model as plain numbers (no pickle), so it is safe to share and load."""
         cuts = []
         for model in self.models_:
+            if isinstance(model, float):
+                cuts.append({"constant": model})
+                continue
             scaler, logistic = model.named_steps["standardscaler"], model.named_steps["logisticregression"]
             cuts.append({"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
                          "coef": logistic.coef_[0].tolist(), "intercept": float(logistic.intercept_[0])})
@@ -75,19 +94,17 @@ class JsonOrdinalModel:
         self.metadata = data.get("metadata", {})
         self.n_grades = data["n_grades"]
         self.classes_ = np.arange(self.n_grades)
-        self._cuts = [(np.array(c["mean"]), np.array(c["scale"]), np.array(c["coef"]), c["intercept"])
+        self._cuts = [float(c["constant"]) if "constant" in c else
+                      (np.array(c["mean"]), np.array(c["scale"]), np.array(c["coef"]), c["intercept"])
                       for c in data["cuts"]]
 
     def predict_proba(self, X):
         X = np.asarray(X, dtype=np.float64)
-        above = np.column_stack([1 / (1 + np.exp(-(((X - mean) / scale) @ coef + intercept)))
-                                 for mean, scale, coef, intercept in self._cuts])
-        above = np.minimum.accumulate(above, axis=1)
-        proba = np.empty((len(above), self.n_grades))
-        proba[:, 0] = 1 - above[:, 0]
-        proba[:, 1:-1] = above[:, :-1] - above[:, 1:]
-        proba[:, -1] = above[:, -1]
-        return proba
+        above = np.column_stack([
+            np.full(len(X), cut) if isinstance(cut, float)
+            else 1 / (1 + np.exp(-(((X - cut[0]) / cut[1]) @ cut[2] + cut[3])))
+            for cut in self._cuts])
+        return _grade_probabilities(above)
 
     def predict(self, X):
         return self.predict_proba(X).argmax(axis=1)
