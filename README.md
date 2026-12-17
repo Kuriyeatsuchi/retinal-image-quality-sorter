@@ -31,7 +31,7 @@ The project started during a data-science training program at **SDAIA** (Saudi D
 | `experiments/` | Scripts behind the results reported below |
 | `results/` | Saved outputs of those scripts |
 
-## Quick start
+## Quick start 
 
 ```bash
 pip install -r requirements.txt
