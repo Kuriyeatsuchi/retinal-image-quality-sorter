@@ -1,7 +1,7 @@
 # Retinal Image Quality Sorter & DR Grader
 
 [![tests](https://github.com/Kuriyeatsuchi/retinal-image-quality-sorter/actions/workflows/tests.yml/badge.svg)](https://github.com/Kuriyeatsuchi/retinal-image-quality-sorter/actions/workflows/tests.yml)
- 
+
 A two-step screening pipeline for retinal (fundus) photos:
 
 1. **Quality check:** sort photos into **Gradeable** and **Ungradeable** so doctors only review photos they can diagnose from, and patients with a bad photo can be re-imaged on the spot.
