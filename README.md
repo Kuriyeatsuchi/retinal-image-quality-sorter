@@ -1,4 +1,4 @@
-#Retinal Image Quality Sorter & DR Grader
+# Retinal Image Quality Sorter & DR Grader
 
 [![tests](https://github.com/Kuriyeatsuchi/retinal-image-quality-sorter/actions/workflows/tests.yml/badge.svg)](https://github.com/Kuriyeatsuchi/retinal-image-quality-sorter/actions/workflows/tests.yml)
 
